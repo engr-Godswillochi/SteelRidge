@@ -404,6 +404,33 @@ button:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; }
 .garage-detail { padding: 20px 24px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px; }
 .detail-head { display: flex; gap: 16px; align-items: center; }
 .detail-head canvas { width: 200px; height: 155px; flex-shrink: 0; }
+.detail-preview { position: relative; flex-shrink: 0; overflow: visible; }
+.detail-preview canvas { display: block; }
+
+/* Garage effects (driven by garageFx.ts) */
+.fx-spark {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: var(--sand-hi); box-shadow: 0 0 8px var(--sand); pointer-events: none;
+}
+.fx-spark.gold { width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #fff3c4; box-shadow: 0 0 12px var(--sand-hi); }
+.fx-flash {
+  position: absolute; inset: 0; border-radius: 12px; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 236, 170, 0.85), rgba(227, 179, 65, 0) 70%);
+}
+.fx-float {
+  position: absolute; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none; white-space: nowrap;
+  font-family: var(--display); font-size: 16px; font-weight: 700; letter-spacing: 0.06em; color: var(--green);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+.fx-float.gold { color: var(--sand-hi); font-size: 19px; }
+.upgrade-row { position: relative; }
+.fx-stamp {
+  position: absolute; right: 30%; top: 50%; margin-top: -16px; padding: 2px 12px; pointer-events: none;
+  border: 3px solid var(--sand-hi); border-radius: 4px; background: rgba(20, 23, 15, 0.85);
+  font-family: var(--display); font-size: 22px; font-weight: 700; letter-spacing: 0.2em; color: var(--sand-hi);
+  box-shadow: 0 0 18px rgba(240, 203, 106, 0.6);
+}
+.stat-row.stat-up .strong { color: var(--green); }
 .detail-title { display: flex; flex-direction: column; gap: 4px; }
 .detail-title p { margin: 4px 0 8px; line-height: 1.45; }
 .detail-name { margin: 0; font-family: var(--display); font-size: 30px; font-weight: 700; letter-spacing: 0.06em; }

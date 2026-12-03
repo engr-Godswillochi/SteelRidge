@@ -14,8 +14,8 @@ interface Targeted {
 
 export type GameEvent = Targeted &
   (
-    | { k: 'fire'; x: number; y: number; a: number; p: number } // muzzle flash by pilot p
-    | { k: 'imp'; x: number; y: number; cr?: number; snd?: 1 } // shell impact, crater size
+    | { k: 'fire'; x: number; y: number; a: number; p: number; w?: number } // muzzle flash by pilot p; w = gun weight 0..1
+    | { k: 'imp'; x: number; y: number; cr?: number; snd?: 1; m?: 'pen' | 'nopen' } // shell impact, crater size, armor result
     | { k: 'ric'; x: number; y: number; a: number } // ricochet
     | { k: 'boom'; x: number; y: number } // HE burst
     | { k: 'kill'; x: number; y: number; v: number } // tank destroyed; v = victim pilot

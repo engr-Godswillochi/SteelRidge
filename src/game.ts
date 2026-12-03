@@ -1089,7 +1089,7 @@ export class Game {
     switch (e.k) {
       case 'fire': {
         this.fx.muzzle(e.x, e.y, e.a);
-        this.sfx.fire(this.volumeAt(e.x, e.y));
+        this.sfx.fire(this.volumeAt(e.x, e.y), e.w);
         if (e.p === myId) this.shake = Math.max(this.shake, 5);
         else {
           // A muzzle flash gives away a hidden tank's position
@@ -1101,7 +1101,7 @@ export class Game {
       case 'imp':
         this.fx.impact(e.x, e.y);
         if (e.cr) this.world.crater(e.x, e.y, e.cr);
-        if (e.snd) this.sfx.hit(this.volumeAt(e.x, e.y));
+        if (e.snd) this.sfx.hit(this.volumeAt(e.x, e.y), e.m);
         break;
       case 'ric':
         this.fx.ricochet(e.x, e.y, e.a);
@@ -1415,7 +1415,9 @@ export class Game {
     t.reloadTotal = reload ?? t.spec.reload * (t.team === 'enemy' ? ENEMY.reloadMul : 1);
     t.reloadLeft = t.reloadTotal;
     t.speed -= 25;
-    this.ev({ k: 'fire', x: m.x, y: m.y, a: t.turret, p: t.pilot?.id ?? 0 });
+    // Gun weight shapes the sound: the Hornet cracks, the Titan booms
+    const w = Math.round(clamp((t.spec.damage - 110) / 370, 0, 1) * 100) / 100;
+    this.ev({ k: 'fire', x: m.x, y: m.y, a: t.turret, p: t.pilot?.id ?? 0, w });
     // A muzzle flash gives away a hidden Survival enemy (pilots are handled in play)
     if (!t.pilot && !this.visible.has(t.id)) this.seen.set(t.id, { x: t.x, y: t.y, t: this.elapsed });
   }
@@ -1489,10 +1491,10 @@ export class Game {
       this.ev({ k: 'ric', x: s.x, y: s.y, a: Math.atan2(-s.vy, -s.vx) });
       this.ev({ k: 'txt', x: s.x, y: s.y - 20, s: 'RICOCHET', c: '#D8D4C0', to: [sid, vid] });
     } else if (res.kind === 'nopen' && s.ammo === 'AP') {
-      this.ev({ k: 'imp', x: s.x, y: s.y, snd: 1 });
+      this.ev({ k: 'imp', x: s.x, y: s.y, snd: 1, m: 'nopen' });
       this.ev({ k: 'txt', x: s.x, y: s.y - 20, s: 'NO PEN', c: '#D8D4C0', to: [sid, vid] });
     } else {
-      this.ev({ k: 'imp', x: s.x, y: s.y, snd: 1 });
+      this.ev({ k: 'imp', x: s.x, y: s.y, snd: 1, m: 'pen' });
     }
 
     if (shooter && res.damage > 0) {

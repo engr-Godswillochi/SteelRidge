@@ -14,6 +14,7 @@ import { AVATARS, AVATAR_ORDER, avatarSvg } from './avatars';
 import type { Sfx } from './sfx';
 import { SettingsPanel } from './settingsPanel';
 import { clearErrors, readErrors } from './errors';
+import { countTo, growBar, tankBoughtFx, upgradeFx } from './garageFx';
 
 export type Page = 'home' | 'garage' | 'inventory' | 'profile' | 'ranks' | 'settings' | 'help';
 
@@ -114,6 +115,10 @@ export class Menu {
   teamSize = 3;
   private inspect: TankId;
   private show: { tank: Tank; t: number } | null = null;
+  // Coins before the last purchase, so the balance can count down to the new total
+  private coinsBefore: number | null = null;
+  // A celebration for the garage to play once it has redrawn
+  private garageFx: { k: 'upgrade'; key: UpgradeKey; prev: TankSpec } | { k: 'tank' } | null = null;
   private showCtx = ($('showcase') as HTMLCanvasElement).getContext('2d')!;
   private settingsPanel = new SettingsPanel($('settings-panel'));
 
@@ -256,7 +261,9 @@ export class Menu {
       else t.removeAttribute('aria-current');
     });
     const p = this.profile;
-    $('coin-balance').textContent = fmt(p.coins);
+    if (this.coinsBefore !== null) countTo($('coin-balance'), this.coinsBefore, p.coins, fmt);
+    else $('coin-balance').textContent = fmt(p.coins);
+    this.coinsBefore = null;
     $('user-name').textContent = p.username;
     $('user-avatar').innerHTML = avatarSvg(p.avatar);
     $('user-rank').textContent = rankFor(p.stats.kills).name;
@@ -422,6 +429,8 @@ export class Menu {
     c.width = 220;
     c.height = 170;
     preview(c, spec, !owned, owned ? liveryFor(p, id) : undefined);
+    const stage = el('div', 'detail-preview');
+    stage.append(c);
     const title = el('div', 'detail-title');
     title.append(el('h3', 'detail-name', base.name.toUpperCase()), el('span', 'tank-card-cls', base.cls), el('p', 'small muted', base.blurb));
 
@@ -433,9 +442,12 @@ export class Menu {
       buy.append(`BUY · `, coinLabel(base.price));
       buy.disabled = !can;
       buy.addEventListener('click', () => {
+        const before = p.coins;
         if (buyTank(p, id)) {
           this.sfx.unlock();
-          this.sfx.buy();
+          this.sfx.newTank();
+          this.coinsBefore = before;
+          this.garageFx = { k: 'tank' };
           save(p);
           this.render();
         }
@@ -458,39 +470,70 @@ export class Menu {
       action.append(b);
     }
     title.append(action);
-    head.append(c, title);
+    head.append(stage, title);
     d.append(head);
 
     // Stats, upgraded value against the best any tank has
     const stats = el('div', 'detail-stats');
-    const rows: [IconName, string, number, number, string][] = [
-      ['heart', 'Hit points', spec.hp, 2700, fmt(spec.hp)],
-      ['shield', 'Front armor', spec.armor.front, 360, `${spec.armor.front} mm`],
-      ['side', 'Side armor', spec.armor.side, 220, `${spec.armor.side} mm`],
-      ['gauge', 'Top speed', spec.speed, 300, `${Math.round(spec.speed / 3.6)} km/h`],
-      ['clock', 'Reload', 1 / spec.reload, 1 / 1.5, `${spec.reload.toFixed(1)} s`],
-      ['burst', 'Damage', spec.damage, 480, String(spec.damage)],
-      ['pierce', 'Penetration', spec.pen, 290, `${spec.pen} mm`],
-      ['eye', 'Vision', spec.vision, 520, `${spec.vision} m`],
+    // Each row reads its value from a spec, so an upgrade can animate old against new
+    const rows: [IconName, string, (s: TankSpec) => number, number, (n: number) => string][] = [
+      ['heart', 'Hit points', (s) => s.hp, 2700, fmt],
+      ['shield', 'Front armor', (s) => s.armor.front, 360, (n) => `${Math.round(n)} mm`],
+      ['side', 'Side armor', (s) => s.armor.side, 220, (n) => `${Math.round(n)} mm`],
+      ['gauge', 'Top speed', (s) => s.speed, 300, (n) => `${Math.round(n / 3.6)} km/h`],
+      ['clock', 'Reload', (s) => 1 / s.reload, 1 / 1.5, (n) => `${(1 / n).toFixed(1)} s`],
+      ['burst', 'Damage', (s) => s.damage, 480, (n) => String(Math.round(n))],
+      ['pierce', 'Penetration', (s) => s.pen, 290, (n) => `${Math.round(n)} mm`],
+      ['eye', 'Vision', (s) => s.vision, 520, (n) => `${Math.round(n)} m`],
     ];
-    for (const [ic, name, v, max, label] of rows) {
+    const fx = this.garageFx;
+    this.garageFx = null;
+    const fills: HTMLElement[] = [];
+    rows.forEach(([ic, name, get, max, label], i) => {
+      const v = get(spec), pct = (n: number) => Math.min(100, (n / max) * 100);
       const r = el('div', 'stat-row');
       r.title = name;
       const bar = el('div', 'bar thin');
       const f = el('div', 'fill sand');
-      f.style.width = `${Math.min(100, (v / max) * 100)}%`;
+      f.style.width = `${pct(v)}%`;
       bar.append(f);
-      r.append(iconEl(ic, 18), bar, el('span', 'small strong', label));
+      fills.push(f);
+      const num = el('span', 'small strong', label(v));
+      r.append(iconEl(ic, 18), bar, num);
       stats.append(r);
-    }
+      if (fx?.k === 'upgrade') {
+        const old = get(fx.prev);
+        if (Math.abs(old - v) > 1e-9) {
+          growBar(f, pct(old), pct(v), 150 + i * 40);
+          countTo(num, old, v, label, 700);
+          r.classList.add('stat-up');
+        }
+      }
+    });
     d.append(stats);
 
     const ups = el('div', 'upgrades');
     ups.append(el('h4', 'section-label', 'Upgrades'));
     if (!owned) ups.append(el('p', 'small muted', 'Buy this tank to upgrade it.'));
-    for (const key of UPGRADE_KEYS) ups.append(this.upgradeRow(id, key, owned));
+    const upRows = new Map<UpgradeKey, HTMLElement>();
+    for (const key of UPGRADE_KEYS) {
+      const row = this.upgradeRow(id, key, owned);
+      upRows.set(key, row);
+      ups.append(row);
+    }
     d.append(ups);
     if (owned) d.append(this.paintShop(id));
+
+    if (fx?.k === 'tank') tankBoughtFx({ preview: stage, fills });
+    if (fx?.k === 'upgrade') {
+      const u = UPGRADES[fx.key];
+      upgradeFx({
+        preview: stage,
+        row: upRows.get(fx.key)!,
+        label: `+${Math.round(u.per * 100)}% ${u.name.toUpperCase()}`,
+        maxed: p.upgrades[id][fx.key] >= MAX_UPGRADE,
+      });
+    }
   }
 
   private paintShop(id: TankId): HTMLElement {
@@ -516,7 +559,9 @@ export class Menu {
       b.addEventListener('click', () => {
         this.sfx.unlock();
         if (on) return;
+        const before = p.coins;
         if (applyPaint(p, id, k)) {
+          this.coinsBefore = before;
           if (have) this.sfx.tab();
           else this.sfx.buy();
           save(p);
@@ -581,8 +626,11 @@ export class Menu {
       b.setAttribute('aria-label', `Upgrade ${u.name} for ${cost} coins`);
       b.addEventListener('click', () => {
         this.sfx.unlock();
+        const prev = specFor(p, id), before = p.coins;
         if (buyUpgrade(p, id, key)) {
-          this.sfx.buy();
+          this.sfx.upgrade(p.upgrades[id][key] >= MAX_UPGRADE);
+          this.coinsBefore = before;
+          this.garageFx = { k: 'upgrade', key, prev };
           save(p);
           this.render();
         } else {
@@ -638,7 +686,9 @@ export class Menu {
 
   private purchase(k: PowerKind, count: number, b: HTMLElement): void {
     this.sfx.unlock();
+    const before = this.profile.coins;
     if (buyPower(this.profile, k, count)) {
+      this.coinsBefore = before;
       this.sfx.buy();
       save(this.profile);
       this.render();
