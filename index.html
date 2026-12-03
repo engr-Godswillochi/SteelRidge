@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#12150e">
+  <title>Steel Ridge</title>
+  <style>html, body { background: #12150e; color: #e9e4d2; }</style>
+</head>
+<body>
+  <canvas id="game" aria-label="Battlefield"></canvas>
+  <div id="touch" aria-hidden="true"><div class="safe-probe"></div></div>
+
+  <div id="hud" hidden>
+    <div class="panel" id="hud-tank">
+      <div class="row">
+        <span id="tank-name" class="title">RIDGEBACK</span>
+        <span id="tank-cls" class="muted small">Medium tank</span>
+      </div>
+      <div class="bar"><div id="hp-fill" class="fill hp"></div></div>
+      <div class="row small">
+        <span class="muted">HULL</span>
+        <span id="hp-text" class="strong">1000 / 1000</span>
+      </div>
+    </div>
+
+    <div class="panel" id="hud-wave">
+      <span id="wave-text" class="wave">GET READY</span>
+      <span id="wave-sub" class="muted small"></span>
+    </div>
+
+    <div class="panel" id="hud-score">
+      <span class="label">SCORE</span>
+      <span id="score" class="score">0</span>
+    </div>
+    <div class="panel" id="hud-coins" aria-label="Coins collected this battle">
+      <svg class="coin-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#B8862A"/><circle cx="10" cy="10" r="7" fill="#F0CB6A"/><rect x="9" y="5.5" width="2" height="9" rx="1" fill="#B8862A"/></svg><span id="run-coins" class="score">0</span>
+    </div>
+    <button type="button" id="pause-btn" class="panel icon-btn" aria-label="Pause">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/></svg>
+    </button>
+
+    <div id="feed" aria-live="polite"></div>
+
+    <div class="panel" id="hud-armor">
+      <svg width="64" height="96" viewBox="0 0 64 96" role="img" aria-label="Armor diagram: lights up the side that was hit">
+        <rect x="10" y="8" width="44" height="80" rx="5" fill="#2A2E22"/>
+        <circle cx="32" cy="46" r="10" fill="#4F5A2B"/>
+        <line id="armor-front" class="face" x1="12" y1="8" x2="52" y2="8"/>
+        <line id="armor-rear" class="face" x1="12" y1="88" x2="52" y2="88"/>
+        <line id="armor-left" class="face" x1="10" y1="12" x2="10" y2="84"/>
+        <line id="armor-right" class="face" x1="54" y1="12" x2="54" y2="84"/>
+      </svg>
+      <div class="armor-list">
+        <span class="label">ARMOR</span>
+        <span>Front <strong id="armor-front-val">120 mm</strong></span>
+        <span>Sides <strong id="armor-side-val">70 mm</strong></span>
+        <span>Rear <strong id="armor-rear-val">40 mm</strong></span>
+      </div>
+    </div>
+
+    <div id="hud-items" aria-label="Power-ups"></div>
+
+    <div class="panel" id="hud-ammo">
+      <div class="ammo-row">
+        <button type="button" id="ammo-ap" class="ammo-btn selected" aria-pressed="true">
+          <span class="ammo-name"><strong>AP</strong><span class="muted small">Armor-piercing · 1</span></span>
+          <span class="ammo-right"><span id="ap-count" class="ammo-count">30</span><span id="ap-mag" class="mag-pips" aria-hidden="true"></span></span>
+        </button>
+        <button type="button" id="ammo-he" class="ammo-btn" aria-pressed="false">
+          <span class="ammo-name"><strong>HE</strong><span class="muted small">High-explosive · 2</span></span>
+          <span id="he-count" class="ammo-count">10</span>
+        </button>
+      </div>
+      <div class="reload-row">
+        <span id="reload-label" class="label reload-label">READY</span>
+        <div class="bar thin"><div id="reload-fill" class="fill sand"></div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="hud-map">
+      <span class="label">MAP</span>
+      <canvas id="minimap" width="220" height="138" aria-label="Minimap"></canvas>
+    </div>
+
+    <div id="scoreboard" class="scoreboard" hidden aria-live="polite">
+      <div class="sb-card">
+        <p id="sb-head" class="sb-head"></p>
+        <p id="sb-score" class="sb-score" hidden></p>
+        <div id="sb-body" class="sb-body"></div>
+        <p id="sb-hint" class="sb-hint"></p>
+      </div>
+    </div>
+
+    <div id="banner" hidden>
+      <div id="banner-title"></div>
+      <div id="banner-sub"></div>
+    </div>
+  </div>
+
+  <section id="splash" class="screen splash" aria-label="Title screen">
+    <div class="splash-inner">
+      <svg class="emblem" width="140" height="140" viewBox="0 0 120 120" aria-hidden="true">
+        <path d="M60 6l48 18v34c0 30-21 48-48 56C33 106 12 88 12 58V24z" fill="#1B2013" stroke="#E3B341" stroke-width="4"/>
+        <path d="M60 16l38 14v28c0 24-17 39-38 46-21-7-38-22-38-46V30z" fill="none" stroke="#E3B341" stroke-opacity=".35" stroke-width="2"/>
+        <rect x="34" y="58" width="52" height="22" rx="4" fill="#6B7A3A" stroke="#E3B341" stroke-width="2.5"/>
+        <circle cx="60" cy="58" r="12" fill="#7A8A44" stroke="#E3B341" stroke-width="2.5"/>
+        <path d="M68 52l22-14" stroke="#E3B341" stroke-width="6" stroke-linecap="round"/>
+        <path d="M34 84h52" stroke="#E3B341" stroke-width="3" stroke-dasharray="4 4"/>
+      </svg>
+      <h1 class="splash-title">STEEL RIDGE</h1>
+      <p class="splash-tag">Top-down tank combat</p>
+      <button type="button" id="start" class="press-start">CLICK TO START</button>
+    </div>
+  </section>
+
+  <section id="menu" class="screen app" hidden aria-label="Main menu">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-emblem" width="34" height="34" viewBox="0 0 120 120" aria-hidden="true"><path d="M60 6l48 18v34c0 30-21 48-48 56C33 106 12 88 12 58V24z" fill="#1B2013" stroke="#E3B341" stroke-width="8"/><rect x="34" y="58" width="52" height="22" rx="4" fill="#E3B341"/><circle cx="60" cy="58" r="12" fill="#E3B341"/><path d="M68 52l22-14" stroke="#E3B341" stroke-width="8" stroke-linecap="round"/></svg>
+        <span>STEEL RIDGE</span>
+      </div>
+      <nav class="tabs" aria-label="Pages">
+        <button type="button" class="tab" data-page="home"><i data-icon="home" data-size="22"></i><span>Lobby</span></button>
+        <button type="button" class="tab" data-page="garage"><i data-icon="garage" data-size="22"></i><span>Garage</span></button>
+        <button type="button" class="tab" data-page="inventory"><i data-icon="crate" data-size="22"></i><span>Inventory</span></button>
+        <button type="button" class="tab" data-page="profile"><i data-icon="user" data-size="22"></i><span>Profile</span></button>
+        <button type="button" class="tab" data-page="ranks"><i data-icon="chevron" data-size="22"></i><span>Ranks</span></button>
+        <button type="button" class="tab" data-page="settings"><i data-icon="gear" data-size="22"></i><span>Settings</span></button>
+        <button type="button" class="tab" data-page="help"><i data-icon="help" data-size="22"></i><span>Guide</span></button>
+      </nav>
+      <div class="topbar-right">
+        <span class="coin-chip" aria-label="Coin balance"><svg class="coin-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#B8862A"/><circle cx="10" cy="10" r="7" fill="#F0CB6A"/><rect x="9" y="5.5" width="2" height="9" rx="1" fill="#B8862A"/></svg><span id="coin-balance">0</span></span>
+        <button type="button" id="music-toggle" class="round-btn" aria-label="Music"><i data-icon="music" data-size="20"></i></button>
+        <button type="button" id="sfx-toggle" class="round-btn" aria-label="Sound effects"><i data-icon="sound" data-size="20"></i></button>
+        <button type="button" id="user-chip" class="user-chip" data-page="profile">
+          <span id="user-avatar" class="avatar" aria-hidden="true"></span>
+          <span class="user-text"><span id="user-name">Commander</span><span id="user-rank" class="user-rank">Recruit</span></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="pages">
+      <!-- Lobby -->
+      <div class="page" id="page-home">
+        <div class="lobby">
+          <aside class="lobby-side">
+            <div class="plate rank-card" id="rank-card" role="button" tabindex="0" title="See all ranks">
+              <span id="rank-badge" class="rank-badge"><i data-icon="chevron" data-size="30"></i><span id="rank-level">1</span></span>
+              <div class="rank-info">
+                <span id="rank-name" class="rank-name">RECRUIT</span>
+                <div class="bar thin"><div id="rank-fill" class="fill sand"></div></div>
+                <span id="rank-next" class="tiny muted">10 kills to Private</span>
+              </div>
+            </div>
+            <div class="icon-stats">
+              <div class="icon-stat" title="Best score"><i data-icon="trophy" data-size="22"></i><b id="home-best">0</b><span>Best</span></div>
+              <div class="icon-stat" title="Tanks destroyed"><i data-icon="skull" data-size="22"></i><b id="home-kills">0</b><span>Kills</span></div>
+              <div class="icon-stat" title="Battles"><i data-icon="flag" data-size="22"></i><b id="home-battles">0</b><span>Battles</span></div>
+              <div class="icon-stat" title="Best wave reached"><i data-icon="wave" data-size="22"></i><b id="home-wave">0</b><span>Best wave</span></div>
+            </div>
+            <div id="home-last" class="last-chip"></div>
+          </aside>
+
+          <div class="showcase">
+            <canvas id="showcase" width="640" height="460" aria-hidden="true"></canvas>
+            <div class="showcase-nav">
+              <button type="button" id="prev-tank" class="arrow-btn" aria-label="Previous tank"><i data-icon="left" data-size="26"></i></button>
+              <div class="nameplate">
+                <span id="home-tank-name" class="nameplate-name">RIDGEBACK</span>
+                <span id="home-tank-cls" class="nameplate-cls">Medium tank</span>
+                <span id="home-tank-ups" class="up-stars" aria-label="Upgrade level"></span>
+              </div>
+              <button type="button" id="next-tank" class="arrow-btn" aria-label="Next tank"><i data-icon="right" data-size="26"></i></button>
+            </div>
+            <div id="home-tank-stats" class="quick-stats"></div>
+          </div>
+
+          <aside class="lobby-side right">
+            <div class="plate mode-card">
+              <div class="mode-switch" role="radiogroup" aria-label="Game mode">
+                <button type="button" class="mode-opt" data-mode="survival" role="radio">Survival</button>
+                <button type="button" class="mode-opt" data-mode="tdm" role="radio">Team DM</button>
+                <button type="button" class="mode-opt" data-mode="wifi" role="radio">Wi-Fi</button>
+              </div>
+              <div class="team-size" id="team-size-row">
+                <button type="button" id="size-minus" class="round-btn" aria-label="Fewer tanks per team">−</button>
+                <span class="team-size-text"><strong id="team-size">3 v 3</strong><span class="muted tiny">bots fill the teams</span></span>
+                <button type="button" id="size-plus" class="round-btn" aria-label="More tanks per team">+</button>
+              </div>
+            </div>
+            <div class="plate loadout">
+              <span class="section-label"><i data-icon="crate" data-size="16"></i>Loadout</span>
+              <div id="home-items" class="loadout-grid"></div>
+            </div>
+            <button type="button" id="deploy" class="battle-btn">
+              <i data-icon="play" data-size="30"></i>
+              <span class="battle-text"><span class="battle-main">BATTLE</span><span class="battle-sub" id="battle-sub">endless waves · survive</span></span>
+            </button>
+          </aside>
+        </div>
+      </div>
+
+      <!-- Garage -->
+      <div class="page" id="page-garage" hidden>
+        <div class="garage">
+          <div>
+            <h2 class="page-title"><i data-icon="garage" data-size="28"></i>Garage</h2>
+            
+            <div id="garage-list" class="garage-list"></div>
+          </div>
+          <div id="garage-detail" class="garage-detail"></div>
+        </div>
+      </div>
+
+      <!-- Inventory -->
+      <div class="page" id="page-inventory" hidden>
+        <h2 class="page-title"><i data-icon="crate" data-size="28"></i>Inventory</h2>
+        <p class="muted small page-sub">Carried into every battle · <span class="desk-only">use with <kbd>3</kbd>–<kbd>7</kbd></span><span class="touch-only">tap its button in battle</span> · unused ones are kept</p>
+        <div id="inv-grid" class="inv-grid"></div>
+      </div>
+
+      <!-- Profile -->
+      <div class="page" id="page-profile" hidden>
+        <div class="profile">
+          <div class="profile-card">
+            <button type="button" id="profile-avatar" class="avatar big" aria-label="Change avatar"></button>
+            <div class="profile-id">
+              <div id="name-view" class="name-view">
+                <h2 id="profile-name" class="profile-name">Commander</h2>
+                <button type="button" id="name-edit" class="icon-only" aria-label="Edit name"><i data-icon="edit" data-size="18"></i></button>
+              </div>
+              <form id="name-form" class="name-form" hidden>
+                <label for="name-input" class="label">USERNAME</label>
+                <div class="name-row">
+                  <input id="name-input" maxlength="18" autocomplete="off" spellcheck="false">
+                  <button type="submit" class="btn small-btn">Save</button>
+                  <button type="button" id="name-cancel" class="btn small-btn ghost">Cancel</button>
+                </div>
+                <span id="name-error" class="small error" hidden>Use 3 to 18 characters.</span>
+              </form>
+              <span id="profile-rank" class="rank-line"></span>
+              <div class="profile-progress"><div class="bar thin"><div id="profile-rank-fill" class="fill sand"></div></div><span id="profile-rank-next" class="small muted"></span></div>
+            </div>
+            <dl id="profile-hero" class="profile-hero"></dl>
+          </div>
+          <section id="avatar-picker" class="avatar-picker" hidden>
+            <div class="picker-head">
+              <h3 class="section-label">Choose your avatar</h3>
+              <span class="small muted">Rank up to unlock more.</span>
+            </div>
+            <div id="avatar-grid" class="avatar-grid"></div>
+          </section>
+          <dl id="profile-stats" class="stat-cards"></dl>
+          <h2 class="section-label"><i data-icon="flag" data-size="16"></i>Battle history</h2>
+          <div class="table-wrap">
+            <table class="history">
+              <thead><tr><th>When</th><th>Tank</th><th>Result</th><th>Wave</th><th>Kills</th><th>Score</th><th>Coins</th></tr></thead>
+              <tbody id="history-body"></tbody>
+            </table>
+          </div>
+          <p id="history-empty" class="muted small">No battles yet. Your last 10 battles will show here.</p>
+        </div>
+      </div>
+
+      <!-- Rank ladder -->
+      <div class="page" id="page-ranks" hidden>
+        <h2 class="page-title"><i data-icon="chevron" data-size="28"></i>Ranks</h2>
+        <div id="ranks-summary" class="ranks-summary"></div>
+        <ol id="rank-ladder" class="rank-ladder"></ol>
+      </div>
+
+      <!-- How to play -->
+      <div class="page" id="page-help" hidden>
+        <div class="help">
+          <section class="side-panel">
+            <h2 class="section-label">Controls</h2>
+            <p class="muted small touch-only" style="margin: 0 0 8px">Adjust stick sensitivity and size in Settings, or Controls in the pause menu.</p>
+            <dl class="keys">
+              <dt class="touch-only">Left stick</dt><dd class="touch-only">Drive: push the way you want to go, pull back to reverse</dd>
+              <dt class="touch-only">Right stick</dt><dd class="touch-only">Aim the turret; push the knob out to the edge of the circle to fire</dd>
+              <dt class="touch-only">AP / HE</dt><dd class="touch-only">Tap to switch shells</dd>
+              <dt class="desk-only"><kbd>W</kbd> <kbd>S</kbd></dt><dd class="desk-only">Drive forward / reverse</dd>
+              <dt class="desk-only"><kbd>A</kbd> <kbd>D</kbd></dt><dd class="desk-only">Turn the hull</dd>
+              <dt class="desk-only">Mouse</dt><dd class="desk-only">Aim the turret</dd>
+              <dt class="desk-only">Click / <kbd>Space</kbd></dt><dd class="desk-only">Fire</dd>
+              <dt class="desk-only"><kbd>1</kbd> <kbd>2</kbd> / <kbd>Q</kbd></dt><dd class="desk-only">AP / HE shells</dd>
+              <dt class="desk-only"><kbd>Esc</kbd></dt><dd class="desk-only">Pause</dd>
+              <dt class="desk-only"><kbd>M</kbd></dt><dd class="desk-only">Mute</dd>
+            </dl>
+          </section>
+          <section class="side-panel">
+            <h2 class="section-label">Pickups</h2>
+            <p class="muted small" style="margin: 0 0 10px">AP fires from a <strong>5-round magazine</strong>: five quick shots, then a full reload. A part-used magazine refills itself while you hold fire. HE is one shell per reload.</p>
+            <ul class="pickup-list">
+              <li><span class="pk pk-coin"><svg class="coin-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#B8862A"/><circle cx="10" cy="10" r="7" fill="#F0CB6A"/><rect x="9" y="5.5" width="2" height="9" rx="1" fill="#B8862A"/></svg></span><span><strong>Coins</strong><br><span class="muted">Every destroyed tank drops coins. Drive close and they fly to you. Spend them in the Garage and Inventory.</span></span></li>
+              <li><span class="pk" style="--c: var(--sand)">✦</span><span><strong>Power-ups</strong><br><span class="muted">About one in three destroyed tanks drops one, and never more than 3 kills go by without one. Drive over it to put it in your inventory, then use it when you need it.</span></span></li>
+              <li><span class="pk pk-ammo"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="2" y="10" width="16" height="8" rx="1.5" fill="#3B4524" stroke="#FFE08A" stroke-width="1.5"/><path d="M5 11V6l1.5-3L8 6v5z" fill="#D8DCCF"/><path d="M9.25 11V6l1.5-3 1.5 3v5z" fill="#D8DCCF"/><path d="M13.5 11V6L15 3l1.5 3v5z" fill="#D8DCCF"/></svg></span><span><strong>Ammo crates</strong><br><span class="muted">Battle-only. Destroyed tanks sometimes drop AP (+10) or HE (+4) rounds, more often when you're running low. Loaded on the spot, so they're skipped while that rack is full.</span></span></li>
+            </ul>
+            <dl class="keys">
+              <dt><kbd>3</kbd></dt><dd><strong style="color: var(--orange-text)">Fast Reload</strong>: reload twice as fast, 15 s</dd>
+              <dt><kbd>4</kbd></dt><dd><strong style="color: var(--blue)">Shield</strong>: blocks 60% of damage, 8 s</dd>
+              <dt><kbd>5</kbd></dt><dd><strong style="color: var(--green)">Repair Kit</strong>: +25% hull right away</dd>
+              <dt><kbd>6</kbd></dt><dd><strong style="color: #4FD6C4">Speed Boost</strong>: drive 45% faster, 10 s</dd>
+              <dt><kbd>7</kbd></dt><dd><strong style="color: #B48CF2">Scanner</strong>: see every enemy, 8 s</dd>
+            </dl>
+            <p class="small muted">Unused power-ups are kept after the battle. Drops on the ground vanish after 20 seconds and blink before they go.</p>
+          </section>
+          <section class="side-panel">
+            <h2 class="section-label">Tips</h2>
+            <ul class="tips">
+              <li>Front armor is thickest. Hit sides and rear for full damage and bonus points.</li>
+              <li>Angle your hull about 30° toward enemies so their shots bounce off.</li>
+              <li>Steep hits ricochet. Fire AP straight on.</li>
+              <li>HE smashes walls and trees, and still hurts when it can't penetrate.</li>
+              <li>Enemies hide in the fog. A muzzle flash gives their position away.</li>
+              <li>Waves never stop. Clearing one pays bonus coins, and every 5th wave pays a 100-coin milestone.</li>
+              <li>Wrecks burn out after 5 seconds and you can drive straight over them to grab their loot. Scorch marks, tracks and craters fade after 2 waves.</li>
+              <li>Every 10 waves the battle moves on: Green Valley, Dust Bowl, Frozen Pass, then Ash City. Anything left on the ground is collected for you.</li>
+              <li>Repaint each tank in the Garage (paints are unlocked per tank). Arctic white blends into Frozen Pass.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <!-- Settings -->
+      <div class="page" id="page-settings" hidden>
+        <h1 class="page-title"><i data-icon="gear" data-size="30"></i>Settings</h1>
+        <p class="muted small page-sub">Tune the thumb sticks to your hands. Changes save on this device and apply straight away.</p>
+        <div id="settings-panel"></div>
+        <section class="diag" id="diag">
+          <p class="section-label">Problem report</p>
+          <p class="muted small" id="diag-info"></p>
+          <pre id="diag-errors" class="diag-errors"></pre>
+          <button type="button" id="diag-clear" class="btn reset-btn">CLEAR REPORT</button>
+        </section>
+      </div>
+    </main>
+  </section>
+
+  <section id="pause" class="screen center" hidden aria-labelledby="pause-title">
+    <div class="card">
+      <h2 id="pause-title" class="card-title"><i data-icon="pause" data-size="30"></i>PAUSED</h2>
+      <button type="button" id="resume" class="btn primary"><i data-icon="play" data-size="20"></i>RESUME</button>
+      <button type="button" id="restart" class="btn"><i data-icon="restart" data-size="20"></i>RESTART</button>
+      <div class="toggle-row">
+        <button type="button" id="music" class="btn toggle"><i data-icon="music" data-size="20"></i><span>MUSIC</span></button>
+        <button type="button" id="sound" class="btn toggle"><i data-icon="sound" data-size="20"></i><span>SOUND</span></button>
+      </div>
+      <button type="button" id="controls-btn" class="btn"><i data-icon="gear" data-size="20"></i>CONTROLS</button>
+      <button type="button" id="quit" class="btn"><i data-icon="exit" data-size="20"></i>QUIT TO LOBBY</button>
+    </div>
+  </section>
+
+  <section id="controls" class="screen center" hidden aria-labelledby="controls-title">
+    <div class="card controls-card">
+      <h2 id="controls-title" class="card-title"><i data-icon="gear" data-size="26"></i>CONTROLS</h2>
+      <div id="controls-panel"></div>
+      <button type="button" id="controls-back" class="btn primary"><i data-icon="left" data-size="20"></i>BACK</button>
+    </div>
+  </section>
+
+  <section id="lan" class="screen center" hidden aria-labelledby="lan-title">
+    <div class="card lan-card">
+      <div class="lan-head">
+        <button type="button" id="lan-back" class="btn lan-back"><i data-icon="left" data-size="18"></i><span id="lan-back-text">BACK</span></button>
+        <h2 id="lan-title" class="card-title"><i data-icon="wifi" data-size="26"></i><span id="lan-title-text">PLAY OVER WI-FI</span></h2>
+      </div>
+
+      <!-- Host or join -->
+      <div id="lan-choose" class="lan-view">
+        <label class="lan-name">
+          <span class="lan-opt-label">Your name</span>
+          <input id="lan-name" maxlength="18" autocomplete="off" spellcheck="false" aria-describedby="lan-name-note">
+          <span id="lan-name-note" class="muted tiny">This is what other players see</span>
+        </label>
+        <div class="lan-choices">
+          <button type="button" id="lan-host" class="lan-choice"><i data-icon="flag" data-size="34"></i><strong>HOST A GAME</strong><span class="muted small">Your phone runs the match. Friends join you.</span></button>
+          <button type="button" id="lan-join" class="lan-choice"><i data-icon="target" data-size="34"></i><strong>JOIN A GAME</strong><span class="muted small">Find a friend's game on this Wi-Fi.</span></button>
+        </div>
+        <p class="muted small lan-note">Every phone must be on the same Wi-Fi, or connected to one phone's hotspot. Team Deathmatch, free-for-all or co-op survival against AI waves, 2 to 15 players.</p>
+      </div>
+
+      <!-- Looking for games -->
+      <div id="lan-find" class="lan-view" hidden>
+        <p class="section-label">Games nearby</p>
+        <div id="lan-games" class="lan-games"></div>
+        <p id="lan-searching" class="muted small"><span class="spinner" aria-hidden="true"></span>Looking for games… make sure you're on the same Wi-Fi or hotspot as the host.</p>
+        <form id="lan-manual" class="lan-manual">
+          <input id="lan-addr" type="text" inputmode="decimal" autocomplete="off" placeholder="Or type the host's address, e.g. 192.168.43.1" aria-label="Host address">
+          <button type="submit" class="btn">JOIN</button>
+        </form>
+      </div>
+
+      <!-- The waiting room (host and joined players) -->
+      <div id="lan-room" class="lan-view" hidden>
+        <p id="lan-status" class="lan-status"></p>
+        <div class="lan-room-grid">
+          <div class="lan-options">
+            <div class="lan-opt"><span class="lan-opt-label">Game</span><div class="chips" id="opt-mode"></div></div>
+            <div class="lan-opt"><span class="lan-opt-label">Map</span><div class="chips" id="opt-map"></div></div>
+            <div class="lan-opt" id="opt-time-row"><span class="lan-opt-label">Time</span><div class="chips" id="opt-time"></div></div>
+            <div class="lan-opt" id="opt-size-row">
+              <span class="lan-opt-label">Tanks</span>
+              <div class="team-size" id="lan-size-row">
+                <button type="button" id="lan-size-minus" class="round-btn" aria-label="Fewer tanks">−</button>
+                <span class="team-size-text"><strong id="lan-size">3 v 3</strong><span class="muted tiny" id="lan-size-note">bots fill the empty seats</span></span>
+                <button type="button" id="lan-size-plus" class="round-btn" aria-label="More tanks">+</button>
+              </div>
+            </div>
+          </div>
+          <div class="lan-players">
+            <div class="lan-teams" id="lan-teams">
+              <div class="lan-team alpha"><p class="lan-team-name">ALPHA</p><ul id="lan-alpha"></ul></div>
+              <div class="lan-team bravo"><p class="lan-team-name">BRAVO</p><ul id="lan-bravo"></ul></div>
+            </div>
+            <div class="lan-team ffa" id="lan-ffa"><p class="lan-team-name" id="lan-all-title">EVERY TANK FOR ITSELF</p><ul id="lan-all"></ul></div>
+          </div>
+        </div>
+        <div class="lan-controls">
+          <button type="button" id="lan-switch" class="btn">SWITCH TEAM</button>
+          <button type="button" id="lan-start" class="btn primary"><i data-icon="play" data-size="20"></i>START MATCH</button>
+        </div>
+        <p id="lan-addresses" class="muted small"></p>
+      </div>
+
+      <p id="lan-error" class="lan-error" hidden></p>
+    </div>
+  </section>
+
+  <section id="over" class="screen center" hidden aria-labelledby="over-title">
+    <div class="card result">
+      <div id="over-emblem" class="result-emblem"></div>
+      <h2 id="over-title" class="card-title">TANK DESTROYED</h2>
+      <p id="over-sub" class="muted"></p>
+      <div class="coin-reward"><svg class="coin-ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#B8862A"/><circle cx="10" cy="10" r="7" fill="#F0CB6A"/><rect x="9" y="5.5" width="2" height="9" rx="1" fill="#B8862A"/></svg><span id="stat-coins">+0</span></div>
+      <dl class="result-stats">
+        <div><i data-icon="trophy" data-size="20"></i><dt>Score</dt><dd id="stat-score">0</dd></div>
+        <div><i data-icon="skull" data-size="20"></i><dt>Kills</dt><dd id="stat-kills">0</dd></div>
+        <div><i data-icon="wave" data-size="20"></i><dt>Wave</dt><dd id="stat-wave">0</dd></div>
+        <div><i data-icon="target" data-size="20"></i><dt>Accuracy</dt><dd id="stat-acc">0%</dd></div>
+        <div><i data-icon="clock" data-size="20"></i><dt>Time</dt><dd id="stat-time">0m 0s</dd></div>
+      </dl>
+      <button type="button" id="retry" class="btn primary"><i data-icon="restart" data-size="20"></i>BATTLE AGAIN</button>
+      <div class="toggle-row">
+        <button type="button" id="over-garage" class="btn"><i data-icon="garage" data-size="20"></i>GARAGE</button>
+        <button type="button" id="to-menu" class="btn"><i data-icon="home" data-size="20"></i>LOBBY</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="rotate" aria-live="polite">
+    <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="16" rx="2"/><path d="M12 15h.01"/><path d="M4 14a8 8 0 0 0 6 7"/><path d="M8 21l2 0 0-2"/></svg>
+    <strong>Rotate your phone</strong>
+    <span>Steel Ridge plays in landscape</span>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
