@@ -8,11 +8,13 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug && cd .. && node scripts/name-apk.mjs debug"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug && cd .. && node scripts/name-apk.mjs debug",
+    "playtest": "node scripts/playtest.mjs"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",
     "@capacitor/cli": "^9.0.0",
+    "playwright-core": "^1.56.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
   },

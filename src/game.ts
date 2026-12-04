@@ -16,7 +16,7 @@ import { MAPS, mapForWave } from './maps';
 import { World, type Block, type Tree, type View } from './world';
 import { Tank } from './tank';
 import { Brain } from './ai';
-import { Effects } from './effects';
+import { Effects, fxQuality } from './effects';
 import { resolveHit, type Face } from './combat';
 import type { Input } from './input';
 import type { Stick, TouchControls } from './touch';
@@ -131,7 +131,10 @@ export class Game {
   private brains = new Map<number, Brain>();
   private shells: Shell[] = [];
   private fx = new Effects();
-  private shake = 0;
+  // Screen shake as decaying trauma: shake grows with trauma², so light knocks barely move the
+  // view and big ones punch. Summed sines instead of per-frame noise, so it rolls, not buzzes.
+  private trauma = 0;
+  private shakeT = 0;
   private dryKills = 0; // kills in a row without a power-up drop
   private deathTimer = 0;
   private menuT = 0;
@@ -150,6 +153,7 @@ export class Game {
     // Phones with little memory start at a lower drawing resolution
     const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
     this.maxDpr = mem <= 2 ? 1 : mem <= 3 ? 1.5 : 2;
+    fxQuality.lite = mem <= 2;
     this.resize();
     addEventListener('resize', () => this.resize());
     this.backdrop();
@@ -304,7 +308,7 @@ export class Game {
     this.dryKills = 0;
     this.coins = 0;
     this.pickups.clear();
-    this.shake = 0;
+    this.trauma = 0;
     this.deathTimer = 0;
     this.seen.clear();
     this.visible.clear();
@@ -400,8 +404,13 @@ export class Game {
   private watchFrameRate(dt: number): void {
     if (dt > 1 / 45) this.slowTime += dt;
     else this.slowTime = Math.max(0, this.slowTime - dt * 0.5);
-    if (this.slowTime < 3 || this.dpr <= 1) return;
+    if (this.slowTime < 3 || (this.dpr <= 1 && fxQuality.lite)) return;
     this.slowTime = 0;
+    // First lighter effects, then a lower drawing resolution
+    if (!fxQuality.lite) {
+      fxQuality.lite = true;
+      return;
+    }
     this.maxDpr = Math.max(1, this.dpr - 0.5);
     this.resize();
   }
@@ -468,7 +477,8 @@ export class Game {
       }
     }
     this.updateCamera(dt, this.aimPoint());
-    this.shake = Math.max(0, this.shake - dt * 30);
+    this.trauma = Math.max(0, this.trauma - dt * 1.4);
+    this.shakeT += dt;
     this.hud.update(this, dt);
     if (this.net === 'host') {
       this.sendClock += dt;
@@ -597,6 +607,8 @@ export class Game {
       const burning = !t.alive && !t.fadeAt && this.elapsed - t.diedAt < 25;
       const damaged = t.alive && t.hp < t.spec.hp * 0.35;
       if (burning || damaged) this.fx.smoke(t.x + (Math.random() - 0.5) * 20, t.y + (Math.random() - 0.5) * 20);
+      // A fresh wreck burns for a few seconds before it only smokes
+      if (burning && this.elapsed - t.diedAt < 8) this.fx.flame(t.x + (Math.random() - 0.5) * 24, t.y + (Math.random() - 0.5) * 24);
     }
   }
 
@@ -950,7 +962,8 @@ export class Game {
     this.updateVisibility();
     this.pruneWrecks();
     this.updateCamera(dt, this.aimPoint());
-    this.shake = Math.max(0, this.shake - dt * 30);
+    this.trauma = Math.max(0, this.trauma - dt * 1.4);
+    this.shakeT += dt;
     this.hud.update(this, dt);
   }
 
@@ -1079,6 +1092,11 @@ export class Game {
     if (this.net === 'host') this.outbox.push(e);
   }
 
+  // Shake the view; px is roughly how far a hit of that size throws it
+  private kick(px: number): void {
+    if (px > 0) this.trauma = Math.min(1, this.trauma + Math.sqrt(px / 16) * 0.8);
+  }
+
   // Plays an event from this phone's point of view
   play(e: GameEvent): void {
     const myId = this.me?.id ?? -1;
@@ -1088,9 +1106,9 @@ export class Game {
     const near = (x: number, y: number, r: number) => (p ? Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / r) : 0);
     switch (e.k) {
       case 'fire': {
-        this.fx.muzzle(e.x, e.y, e.a);
+        this.fx.muzzle(e.x, e.y, e.a, e.w);
         this.sfx.fire(this.volumeAt(e.x, e.y), e.w);
-        if (e.p === myId) this.shake = Math.max(this.shake, 5);
+        if (e.p === myId) this.kick(5);
         else {
           // A muzzle flash gives away a hidden tank's position
           const t = this.pilotById(e.p)?.tank;
@@ -1099,7 +1117,7 @@ export class Game {
         break;
       }
       case 'imp':
-        this.fx.impact(e.x, e.y);
+        this.fx.impact(e.x, e.y, e.m ?? (e.snd ? 'cover' : 'soft'));
         if (e.cr) this.world.crater(e.x, e.y, e.cr);
         if (e.snd) this.sfx.hit(this.volumeAt(e.x, e.y), e.m);
         break;
@@ -1111,17 +1129,17 @@ export class Game {
         this.fx.explosion(e.x, e.y, 0.7);
         this.world.crater(e.x, e.y, 44);
         this.sfx.boom(this.volumeAt(e.x, e.y) * 0.6);
-        this.shake = Math.max(this.shake, 7 * near(e.x, e.y, 700));
+        this.kick(7 * near(e.x, e.y, 700));
         break;
       case 'kill':
         this.fx.explosion(e.x, e.y, 1.4);
         this.world.crater(e.x, e.y, 80);
         this.sfx.boom(this.volumeAt(e.x, e.y));
-        this.shake = Math.max(this.shake, e.v === myId ? 16 : 9 * near(e.x, e.y, 900));
+        this.kick(e.v === myId ? 16 : 9 * near(e.x, e.y, 900));
         break;
       case 'txt':
         this.fx.text(e.x, e.y, e.s, e.c);
-        if (e.sh) this.shake = Math.max(this.shake, e.sh);
+        if (e.sh) this.kick(e.sh);
         break;
       case 'feed':
         this.hud.feed(e.m, e.d, e.g);
@@ -1698,11 +1716,13 @@ export class Game {
       this.clampCam();
     }
 
-    const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
+    const amp = 8 * this.trauma * this.trauma * settings.shake, st = this.shakeT * 30;
+    const sx = amp * Math.sin(st * 1.7), sy = amp * Math.sin(st * 2.3 + 1);
     const worldTransform = () => ctx.setTransform(z * d, 0, 0, z * d, (-this.cam.x * z + sx) * d, (-this.cam.y * z + sy) * d);
     worldTransform();
     const view: View = { x: this.cam.x, y: this.cam.y, w: this.viewW / z, h: this.viewH / z };
     this.world.drawGround(ctx, view);
+    this.fx.drawGround(ctx);
     this.world.drawBlocks(ctx, view);
     if (this.state !== 'menu') {
       // The map's edge, for when the view runs past it

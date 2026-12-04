@@ -16,6 +16,7 @@ const ROWS: Row[] = [
   { key: 'fireAt', name: 'Fire point', detail: 'How far you push the aim knob before the gun fires', show: pct },
   { key: 'moveDead', name: 'Drive dead zone', detail: 'Thumb movement near the centre of the drive stick that is ignored', show: pct },
   { key: 'stickSize', name: 'Stick size', detail: 'Size of both thumb sticks', show: pct },
+  { key: 'shake', name: 'Screen shake', detail: 'How much the view shakes when you fire, get hit or something blows up nearby', show: (v) => (v === 0 ? 'Off' : pct(v)) },
 ];
 
 // The controls settings: sliders plus a practice pad that uses the live values.

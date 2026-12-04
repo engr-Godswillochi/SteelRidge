@@ -11,9 +11,10 @@ export interface Settings {
   fireAt: number; // how far the aim knob must go before it fires
   moveDead: number; // drive stick dead centre
   stickSize: number; // stick scale (1 = 112 px circle)
+  shake: number; // screen shake strength, 0 = off
 }
 
-export const DEFAULT_SETTINGS: Settings = { aimSpeed: 1.6, aimDead: 0.25, fireAt: 0.9, moveDead: 0.18, stickSize: 1 };
+export const DEFAULT_SETTINGS: Settings = { aimSpeed: 1.6, aimDead: 0.25, fireAt: 0.9, moveDead: 0.18, stickSize: 1, shake: 1 };
 
 // Slider ranges for the Settings page
 export const LIMITS: Record<keyof Settings, { min: number; max: number; step: number }> = {
@@ -22,6 +23,7 @@ export const LIMITS: Record<keyof Settings, { min: number; max: number; step: nu
   fireAt: { min: 0.7, max: 1, step: 0.01 },
   moveDead: { min: 0.05, max: 0.4, step: 0.01 },
   stickSize: { min: 0.8, max: 1.35, step: 0.05 },
+  shake: { min: 0, max: 1, step: 0.05 },
 };
 
 function loadSettings(): Settings {

@@ -25,6 +25,15 @@ npm run android:apk     # web build + sync + Gradle debug build
 
 After changing web code, `npm run android:sync` copies it into the Android project. Icons and splash come from `assets/` (regenerate with `npx capacitor-assets generate --android`).
 
+### Playtest
+
+`npm run playtest` drives the real game in headless Chromium (the one installed on this machine; `CHROME=/path` picks another) and writes `playtest-results/report.txt` plus screenshots. Run one part with `npm run playtest -- ui` (or `soak`, `lan`, `fx`):
+
+- **ui**: every menu page and the battle HUD at four phone/tablet sizes; fails on page errors or anything spilling off the screen
+- **soak**: fast-forwarded bot matches in every mode; fails on errors, tanks going NaN or leaving the map, runaway shells, matches that never end
+- **lan**: a host and two joined tabs over BroadcastChannel; fails if they disagree on players, teams, scores or tank positions
+- **fx**: screenshots of every battlefield effect, and a check that screen shake settles
+
 Dev shortcut: `http://localhost:5173/?play=medium` (or `light` / `heavy`) skips the menu. In dev builds the game object is on `window.game` for poking at state from the console.
 
 ## Controls
@@ -99,7 +108,7 @@ Maps are 3200 × 2000. Roads are kept clear of walls, buildings and trees; singl
 
 ## Settings
 
-The **Settings** tab (also **Controls** in the pause menu) tunes the thumb sticks: aim sensitivity, aim dead zone, fire point (how far to push before firing), drive dead zone and stick size, with a practice pad to try them. Saved on the device (`sr.settings`).
+The **Settings** tab (also **Controls** in the pause menu) tunes the thumb sticks: aim sensitivity, aim dead zone, fire point (how far to push before firing), drive dead zone, stick size and screen shake strength, with a practice pad to try them. Saved on the device (`sr.settings`).
 
 ## Progression
 
@@ -136,7 +145,8 @@ The **Settings** tab (also **Controls** in the pause menu) tunes the thumb stick
 | `src/ai.ts` | Enemy behaviour: hunt, orbit/flank, angle armor, lead shots |
 | `src/game.ts` | Game loop, waves, shells, camera, rendering |
 | `src/hud.ts` | DOM HUD and minimap |
-| `src/effects.ts` | Particles and floating text |
+| `src/effects.ts` | Muzzle blasts, impacts, explosions, scorch, smoke and floating text; lite mode for slow phones |
+| `src/garageFx.ts` | Garage animations (anime.js): upgrades, maxed upgrades, new tanks, coin counter |
 | `src/sfx.ts` | Synthesised sound effects, engine sound, UI sounds, audio settings |
 | `src/music.ts` | Procedural soundtrack: step sequencer with menu and battle themes, victory/defeat stingers |
 | `src/icons.ts` | Line icon set and the rank ladder |
@@ -154,6 +164,10 @@ The **Settings** tab (also **Controls** in the pause menu) tunes the thumb stick
 | `src/lanMenu.ts` | The Wi-Fi screen: host, join, waiting room |
 | `android/app/src/main/java/com/steelridge/game/lan/` | Native networking (`LanCore`, desktop-testable) and its Capacitor plugin |
 | `src/main.ts` | Screen flow, main loop |
+
+## Credits
+
+The battlefield effects adapt techniques from [pixelfx](https://github.com/patch-gg/pixelfx) (MIT, © 2026 Patch) and the [Sprite Fusion pixel art VFX](https://www.spritefusion.com/pixel-art-vfx) it builds on (MIT, © 2026 Hugo Duprez). Garage animations use [anime.js](https://animejs.com) (MIT).
 
 ## Roadmap
 

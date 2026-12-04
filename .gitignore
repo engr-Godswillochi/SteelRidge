@@ -2,3 +2,4 @@ node_modules
 dist
 apk/
 sound-check/
+playtest-results/
