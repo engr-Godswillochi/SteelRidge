@@ -21,6 +21,7 @@ import { TouchControls } from './touch';
 import { SettingsPanel } from './settingsPanel';
 import { LanMenu } from './lanMenu';
 import { Coach } from './coach';
+import { startTracking } from './mavuly';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -36,10 +37,8 @@ const hud = new Hud(
 );
 const game = new Game(canvas, input, hud, sfx);
 const touch = new TouchControls($('touch'));
-const coach = new Coach($('coach'), () => {
-  profile.tips = true;
-  save(profile);
-});
+// The practice range walkthrough; finishing or skipping it goes on to the menu
+const coach = new Coach($('coach'), () => toMenu());
 game.touch = touch;
 document.body.classList.toggle('touch', input.touch);
 const startLabel = () => ($('start').textContent = input.touch ? 'TAP TO START' : 'CLICK TO START');
@@ -76,8 +75,17 @@ function intoBattle(): void {
   sfx.playMusic('battle');
   show(null);
   $('restart').hidden = game.net !== 'off';
-  // Called once the battle has started, so the tips know the mode
-  if (!profile.tips) coach.begin(game.mode, input.touch);
+}
+
+// The practice range: shown once on a new player's first launch, and from How to play.
+// Power-ups used here are on the house.
+function practice(): void {
+  profile.tips = true;
+  save(profile);
+  game.startPractice(specFor(profile, profile.selected), { ...profile.inventory }, liveryFor(profile, profile.selected), profile.username);
+  intoBattle();
+  $('restart').hidden = true;
+  coach.begin(input.touch);
 }
 
 function deploy(): void {
@@ -138,6 +146,7 @@ function startGame(): void {
   sfx.unlock();
   goFullscreen();
   sfx.click();
+  if (!profile.tips) return practice();
   sfx.playMusic('menu');
   show('menu');
   menu.render();
@@ -276,12 +285,7 @@ $('restart').addEventListener('click', () => {
   deploy();
 });
 $('quit').addEventListener('click', toMenu);
-// How to play: the first-battle tips can be shown again
-$('replay-tips').addEventListener('click', () => {
-  profile.tips = false;
-  save(profile);
-  $('replay-tips').textContent = 'TIPS ON FOR YOUR NEXT BATTLE';
-});
+$('replay-tips').addEventListener('click', practice);
 // Tuning the sticks mid-battle: the pause menu swaps to the controls panel
 const pausePanel = new SettingsPanel($('controls-panel'), () => touch.reset());
 $('controls-btn').addEventListener('click', () => {
@@ -340,6 +344,7 @@ if (Capacitor.isNativePlatform()) {
 
 updateSoundLabel();
 show('splash');
+startTracking();
 menu.render();
 
 // Dev shortcut: ?play=<tank id> skips the menu (uses your upgrades if you own it)

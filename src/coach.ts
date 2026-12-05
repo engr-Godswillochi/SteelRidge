@@ -1,21 +1,18 @@
-import type { Mode } from './config';
 import type { Game } from './game';
 
-// First-battle tips: one short hint at a time, pointing at the control it's about.
-// Each tip moves on once the player does the thing, or after a while if they don't,
-// so nobody gets stuck. Reads the game but never changes it, so it works on any phone
-// in a Wi-Fi match too.
+// The practice range walkthrough: one tip at a time, pointing at the control it's
+// about. A tip ticks itself off when the player does what it says; Next moves on
+// for anyone who'd rather read. Reads the game but never changes it.
 
 type Place = 'above' | 'below' | 'left' | 'center';
 
 interface Tip {
   title: (touch: boolean) => string;
-  sub: (touch: boolean, mode: Mode) => string;
+  sub: (touch: boolean) => string;
   target: (touch: boolean) => string | null; // selector of what the tip points at
   place: (touch: boolean) => Place;
-  done: (s: Watch) => boolean;
-  min: number; // seconds on screen before it can move on
-  max: number; // seconds before it moves on anyway
+  done: ((s: Watch) => boolean) | null; // null: read it and press the button
+  ring?: false; // the target only places the tip; nothing to point at
   thumb?: 'drag' | 'push'; // a ghost thumb showing the gesture on a stick
 }
 
@@ -23,11 +20,10 @@ interface Tip {
 interface Watch {
   moved: number; // px driven
   fired: boolean;
+  hits: number;
   switched: boolean;
   powered: boolean;
 }
-
-const versus = (m: Mode) => m === 'tdm' || m === 'ffa';
 
 const TIPS: Tip[] = [
   {
@@ -36,7 +32,7 @@ const TIPS: Tip[] = [
     target: (t) => (t ? '.stick.move' : null),
     place: (t) => (t ? 'above' : 'center'),
     done: (s) => s.moved > 160,
-    min: 1.5, max: 14, thumb: 'drag',
+    thumb: 'drag',
   },
   {
     title: (t) => (t ? 'Drag on the right to aim' : 'Aim with the mouse'),
@@ -44,15 +40,15 @@ const TIPS: Tip[] = [
     target: (t) => (t ? '.stick.aim' : null),
     place: (t) => (t ? 'above' : 'center'),
     done: (s) => s.fired,
-    min: 1.5, max: 14, thumb: 'push',
+    thumb: 'push',
   },
   {
     title: () => 'Hit their sides and rear',
-    sub: () => 'Front armor is the thickest. Shells can bounce off it',
-    target: () => null,
-    place: () => 'center',
-    done: () => false,
-    min: 5, max: 5,
+    sub: () => 'Front armor is the thickest and shells can bounce off it. These targets face you, side on and tail on: try each',
+    target: () => '#hud-tank',
+    place: () => 'below',
+    ring: false,
+    done: (s) => s.hits >= 1,
   },
   {
     title: () => 'AP or HE shells',
@@ -60,31 +56,26 @@ const TIPS: Tip[] = [
     target: () => '#hud-ammo',
     place: (t) => (t ? 'left' : 'above'),
     done: (s) => s.switched,
-    min: 2, max: 8,
   },
   {
     title: () => 'Power-ups',
-    sub: (t) => `${t ? 'Tap one' : 'Click one or press its key'} to use it. Destroyed tanks drop more`,
+    sub: (t) => `${t ? 'Tap one' : 'Click one or press its key'} to use it. Destroyed tanks sometimes drop more: drive over them`,
     target: () => '#hud-items',
     place: () => 'above',
     done: (s) => s.powered,
-    min: 2, max: 8,
   },
   {
-    title: () => 'Your goal',
-    sub: (t, m) =>
-      versus(m)
-        ? `First ${m === 'tdm' ? 'team' : 'tank'} to the kill limit wins. ${t ? 'Tap' : 'Click'} here for the scoreboard`
-        : 'Survive the waves. Clearing one repairs your tank and pays coins',
-    target: () => '#hud-wave',
+    title: () => "You're ready",
+    sub: () => 'Survive the waves, or beat bots and friends in Team Deathmatch and Free-for-all. Destroyed tanks pay coins for upgrades in the Garage',
+    target: () => '#hud-tank',
     place: () => 'below',
-    done: () => false,
-    min: 5, max: 5,
+    ring: false,
+    done: null,
   },
 ];
 
-const WAIT = 1; // a moment to look around once the opening banner has gone
-const GAP = 0.6; // pause between tips
+const WAIT = 0.6; // a moment to look around once the opening banner has gone
+const CHEER = 0.9; // how long a ticked-off tip stays up before the next one
 
 export class Coach {
   private root: HTMLElement;
@@ -92,15 +83,16 @@ export class Coach {
   private count: HTMLElement;
   private titleEl: HTMLElement;
   private subEl: HTMLElement;
+  private nextBtn: HTMLButtonElement;
   private ring: HTMLElement;
   private thumb: HTMLElement;
   private running = false;
-  private mode: Mode = 'survival';
   private touch = false;
   private i = -1;
-  private t = 0; // time on the current tip, or waiting before it
-  private watch: Watch = { moved: 0, fired: false, switched: false, powered: false };
-  private last: { x: number; y: number } | null = null;
+  private t = 0;
+  private ticked = -1; // seconds since the current tip was done, or -1
+  private watch: Watch = { moved: 0, fired: false, hits: 0, switched: false, powered: false };
+  private last: { x: number; y: number; hits: number } | null = null;
   private target: HTMLElement | null = null;
   private banner = document.getElementById('banner')!;
 
@@ -112,12 +104,11 @@ export class Coach {
     this.count = el('div', 'coach-count');
     this.titleEl = el('div', 'coach-title');
     this.subEl = el('div', 'coach-sub');
-    const skip = document.createElement('button');
-    skip.type = 'button';
-    skip.className = 'coach-skip';
-    skip.textContent = 'Skip tips';
-    skip.addEventListener('click', () => this.finish());
-    this.box.append(this.count, this.titleEl, this.subEl, skip);
+    const skip = button('coach-skip', 'Skip practice', () => this.finish());
+    this.nextBtn = button('coach-next', 'NEXT', () => this.advance());
+    const row = el('div', 'coach-row');
+    row.append(skip, this.nextBtn);
+    this.box.append(this.count, this.titleEl, this.subEl, row);
     this.root.append(this.ring, this.thumb, this.box);
     this.root.setAttribute('role', 'status');
     this.root.setAttribute('aria-live', 'polite');
@@ -125,12 +116,11 @@ export class Coach {
     addEventListener('resize', () => this.running && this.i >= 0 && this.place());
   }
 
-  begin(mode: Mode, touch: boolean): void {
+  begin(touch: boolean): void {
     this.running = true;
-    this.mode = mode;
     this.touch = touch;
     this.i = -1;
-    this.t = -WAIT + GAP;
+    this.t = 0;
     this.last = null;
     this.root.hidden = true;
   }
@@ -143,12 +133,11 @@ export class Coach {
 
   update(game: Game, touch: boolean, dt: number): void {
     if (!this.running) return;
-    // Left the battle before the end: the tips come back next time
     if (game.state === 'menu' || game.state === 'over') return this.stop();
-    const p = game.player;
-    const live = game.state === 'playing' && !!p?.alive;
+    const me = game.me, p = game.player;
+    const live = game.state === 'playing' && !!me && !!p?.alive;
     this.root.classList.toggle('away', !live);
-    if (!live || !p) {
+    if (!live || !me || !p) {
       this.last = null;
       return;
     }
@@ -158,35 +147,40 @@ export class Coach {
     }
 
     const cmd = game.local;
-    if (this.last) this.watch.moved += Math.hypot(p.x - this.last.x, p.y - this.last.y);
-    this.last = { x: p.x, y: p.y };
+    if (this.last) {
+      this.watch.moved += Math.hypot(p.x - this.last.x, p.y - this.last.y);
+      this.watch.hits += Math.max(0, me.hits - this.last.hits);
+    }
+    this.last = { x: p.x, y: p.y, hits: me.hits };
     if (cmd.fire) this.watch.fired = true;
     if (cmd.ammo) this.watch.switched = true;
     if (cmd.power) this.watch.powered = true;
 
-    if (this.i < 0 || this.root.hidden) {
-      // Waiting for the opening banner, or the gap between two tips; never on top of a banner
+    if (this.i < 0) {
+      // Let the opening banner finish first
       if (!this.banner.hidden) return;
       this.t += dt;
-      if (this.t >= GAP) this.next();
+      if (this.t >= WAIT) this.advance();
       return;
     }
-    this.t += dt;
     const tip = TIPS[this.i];
     // A thumb already on the stick doesn't need the ring drawn round its old spot
     if (this.target?.classList.contains('stick')) this.ring.classList.toggle('off', this.target.classList.contains('held'));
-    if (this.t >= tip.max || (this.t >= tip.min && tip.done(this.watch))) {
-      this.root.hidden = true;
-      this.highlight(null);
-      this.t = 0;
+    if (this.ticked >= 0) {
+      this.ticked += dt;
+      if (this.ticked >= CHEER) this.advance();
+    } else if (tip.done?.(this.watch)) {
+      this.ticked = 0;
+      this.box.classList.add('ticked');
+      this.count.textContent = `${this.count.textContent} · DONE`;
     }
   }
 
-  private next(): void {
+  private advance(): void {
     this.i++;
     if (this.i >= TIPS.length) return this.finish();
-    this.t = 0;
-    this.watch = { moved: 0, fired: false, switched: false, powered: false };
+    this.ticked = -1;
+    this.watch = { moved: 0, fired: false, hits: 0, switched: false, powered: false };
     this.show();
   }
 
@@ -197,9 +191,13 @@ export class Coach {
 
   private show(): void {
     const tip = TIPS[this.i];
-    this.count.textContent = `TIP ${this.i + 1} / ${TIPS.length}`;
+    const lastTip = this.i === TIPS.length - 1;
+    this.count.textContent = `PRACTICE ${this.i + 1} / ${TIPS.length}`;
     this.titleEl.textContent = tip.title(this.touch);
-    this.subEl.textContent = tip.sub(this.touch, this.mode);
+    this.subEl.textContent = tip.sub(this.touch);
+    this.nextBtn.textContent = lastTip ? 'START PLAYING' : 'NEXT';
+    this.box.classList.toggle('last', lastTip);
+    this.box.classList.remove('ticked');
     this.thumb.className = `coach-thumb ${this.touch && tip.thumb ? tip.thumb : 'off'}`;
     this.root.hidden = false;
     // Restart the entrance animation
@@ -222,23 +220,24 @@ export class Coach {
     const target = sel ? document.querySelector<HTMLElement>(sel) : null;
     const r = target && target.getClientRects().length ? target.getBoundingClientRect() : null;
     const where = r ? tip.place(this.touch) : 'center';
-    this.highlight(r ? target : null);
+    const ring = !!r && tip.ring !== false;
+    this.highlight(ring ? target : null);
 
     const bw = this.box.offsetWidth, bh = this.box.offsetHeight, gap = 14, m = 10;
-    let x = innerWidth / 2 - bw / 2, y = innerHeight * 0.6;
+    let x = innerWidth / 2 - bw / 2, y = innerHeight * 0.58;
     if (r) {
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (where === 'above') [x, y] = [cx - bw / 2, r.top - gap - bh];
-      else if (where === 'below') [x, y] = [cx - bw / 2, r.bottom + gap];
+      else if (where === 'below') [x, y] = [ring ? cx - bw / 2 : r.left, r.bottom + (ring ? gap : 8)];
       else if (where === 'left') [x, y] = [r.left - gap - bw, cy - bh / 2];
     }
     x = Math.min(Math.max(x, m), innerWidth - bw - m);
     y = Math.min(Math.max(y, m), innerHeight - bh - m);
     this.box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
 
-    this.ring.classList.toggle('off', !r);
+    this.ring.classList.toggle('off', !ring);
     this.ring.classList.toggle('round', !!target?.classList.contains('stick'));
-    if (r) {
+    if (r && ring) {
       const pad = 6;
       Object.assign(this.ring.style, {
         width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px`,
@@ -256,4 +255,13 @@ function el(tag: string, cls: string): HTMLElement {
   const e = document.createElement(tag);
   e.className = cls;
   return e;
+}
+
+function button(cls: string, text: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = text;
+  b.addEventListener('click', onClick);
+  return b;
 }

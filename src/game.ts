@@ -92,7 +92,8 @@ export class Game {
   // Everyone a person or bot drives; `me` is the one on this screen
   pilots: Pilot[] = [];
   me: Pilot | null = null;
-  local: Command = IDLE; // this screen's controls on the last tick, for the first-battle tips
+  local: Command = IDLE; // this screen's controls on the last tick, for the practice range tips
+  practice = false; // the practice range: targets that never move or shoot back, nothing earned
   enemies: Tank[] = []; // Survival AI
   wrecks: Tank[] = []; // pilots' destroyed tanks, left behind after a respawn
   match = { limit: 0, timeLeft: 0, score: { alpha: 0, bravo: 0 } as Record<string, number>, size: 0 };
@@ -248,6 +249,7 @@ export class Game {
   // match for other phones. Returns the pilots made for the joining players, in order.
   start(spec: TankSpec, inventory: Inventory, paint: Livery, opts: MatchOptions): Pilot[] {
     this.mode = opts.mode;
+    this.practice = false;
     this.net = opts.humans ? 'host' : 'off';
     const tdm = this.versus;
     const spawn = { x: WORLD_W / 2, y: WORLD_H / 2 };
@@ -277,6 +279,43 @@ export class Game {
     else if (opts.mode === 'coop') this.hud.showBanner('CO-OP SURVIVAL', `${this.pilots.length} tanks in the squad · first wave incoming`);
     else this.hud.showBanner('GET READY', 'First wave incoming');
     return humans;
+  }
+
+  // The practice range: the real battlefield and controls, with three targets parked
+  // in front of you (facing you, side on and tail on) that never move or shoot back
+  startPractice(spec: TankSpec, inventory: Inventory, paint: Livery, name: string): void {
+    this.start(spec, inventory, paint, { mode: 'survival', teamSize: 1, name });
+    this.practice = true;
+    this.intermission = 0;
+    this.placeTargets();
+    this.hud.showBanner('PRACTICE RANGE', 'Nothing here shoots back');
+  }
+
+  private placeTargets(): void {
+    const p = this.me!.tank;
+    for (let i = 0; i < 3; i++) {
+      const a = p.hull + (i - 1) * 0.7, d = 240;
+      const e = new Tank(TANKS.hornet, 'enemy', p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, 0);
+      this.world.resolveCircle(e, e.radius);
+      const face = Math.atan2(p.y - e.y, p.x - e.x);
+      e.hull = e.turret = face + [0, Math.PI / 2, Math.PI][i];
+      this.enemies.push(e);
+    }
+  }
+
+  // Destroyed targets come back a few seconds after the last one goes
+  private updatePractice(dt: number): void {
+    if (this.enemies.some((e) => e.alive)) return;
+    if (this.intermission <= 0) {
+      this.intermission = 3;
+      return;
+    }
+    this.intermission -= dt;
+    if (this.intermission > 0) return;
+    this.clearOldWrecks();
+    this.enemies = this.enemies.filter((e) => e.alive);
+    this.placeTargets();
+    this.ev({ k: 'feed', m: 'New targets', d: 'in front of you', g: '' });
   }
 
   private matchBanner(): void {
@@ -453,7 +492,7 @@ export class Game {
 
     for (const e of this.enemies) {
       e.tick(dt);
-      if (!e.alive) continue;
+      if (!e.alive || this.practice) continue;
       const cmd = this.brains.get(e.id)!.think(e, this.nearestPilot(e.x, e.y) ?? p, this.world, dt);
       e.drive(dt, cmd.throttle, cmd.turn, this.world);
       if (cmd.fire) this.fire(e, 'AP');
@@ -467,7 +506,9 @@ export class Game {
     this.updateVisibility();
     this.pruneWrecks();
 
-    if (this.versus) {
+    if (this.practice) {
+      this.updatePractice(dt);
+    } else if (this.versus) {
       this.updateMatch(dt);
     } else {
       this.updateWaves(dt);
@@ -617,7 +658,8 @@ export class Game {
     const me = this.me!, p = me.tank;
     this.visible.clear();
     if (!p.alive) return;
-    const scanning = me.buffs.scanner > 0;
+    // Practice targets are never lost in the fog
+    const scanning = me.buffs.scanner > 0 || this.practice;
     for (const e of this.foes(me)) {
       if (scanning || (Math.hypot(e.x - p.x, e.y - p.y) < p.spec.vision && this.world.lineOfSight(p.x, p.y, e.x, e.y))) {
         this.visible.add(e.id);
@@ -1575,7 +1617,8 @@ export class Game {
       const by = killer.pilot;
       const power = this.rollPower();
       const ammo = this.rollAmmo(by ?? this.me!);
-      this.pickups.drop(t.x, t.y, t.spec.coins, power, ammo, this.elapsed);
+      // Practice pays nothing, but still shows what a kill can drop
+      this.pickups.drop(t.x, t.y, this.practice ? 0 : t.spec.coins, power, ammo, this.elapsed);
       if (power) {
         this.ev({ k: 'snd', s: 'drop' });
         this.ev({ k: 'feed', m: `${POWERUPS[power].name} dropped`, d: 'drive over it to collect', g: '' });
@@ -1642,7 +1685,7 @@ export class Game {
   // leaving a team match early forfeits it with nothing paid
   forfeit(): RunStats | null {
     if ((this.state !== 'playing' && this.state !== 'paused') || !this.player) return null;
-    if (this.versus || this.wave === 0) {
+    if (this.versus || this.wave === 0 || this.practice) {
       this.state = 'over';
       return null;
     }

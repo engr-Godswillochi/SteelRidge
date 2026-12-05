@@ -1160,10 +1160,19 @@ body.touch .mag-pips span { width: 4px; height: 5px; }
 .coach-count { font-size: 10px; font-weight: 600; letter-spacing: 0.14em; color: var(--sand); }
 .coach-title { font-family: var(--display); font-size: 19px; font-weight: 700; letter-spacing: 0.04em; margin: 2px 0 3px; }
 .coach-sub { font-size: 13px; line-height: 1.35; color: var(--text); }
+.coach-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 9px; }
 .coach-skip {
-  margin-top: 8px; padding: 4px 0; border: 0; background: none; cursor: pointer;
+  padding: 6px 0; border: 0; background: none; cursor: pointer;
   color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px;
 }
+.coach-next {
+  height: 34px; padding: 0 16px; border: 1px solid var(--sand); border-radius: 5px; cursor: pointer;
+  background: rgba(227, 179, 65, 0.14); color: var(--sand-hi);
+  font-family: var(--display); font-size: 13px; font-weight: 700; letter-spacing: 0.1em;
+}
+.coach-box.last .coach-next { background: linear-gradient(180deg, #f3cf6e 0%, #d9a52e 100%); color: #1a1a12; }
+.coach-box.ticked { border-color: var(--green); }
+.coach-box.ticked .coach-count { color: var(--green); }
 .coach-ring {
   position: absolute; left: 0; top: 0; border: 2px solid var(--sand); border-radius: 10px;
   animation: coach-pulse 1.3s ease-in-out infinite;

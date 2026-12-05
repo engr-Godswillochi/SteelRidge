@@ -10,8 +10,8 @@
 // lan   a host and two joined tabs over BroadcastChannel (the browser stand-in for Wi-Fi):
 //       everyone must agree on who's in the match, the scores and where the tanks are
 // fx    screenshots of every battlefield effect, for a look by eye
-// tips  a new player's first battle: each tip shows, fits on screen and moves on when the
-//       player does what it says, using real touches and keys
+// tips  a new player's first launch: the practice range, with real touches and keys; each tip
+//       fits on screen and ticks off when the player does it; Next, Skip and reopening work
 //
 // Results land in playtest-results/ (report.txt and screenshots). Exit code 1 if anything failed.
 // Uses the Chromium already on this machine; set CHROME=/path/to/chrome to pick another.
@@ -47,9 +47,11 @@ function chrome() {
 }
 
 // A phone-shaped page with a fresh profile and enough coins to see every screen
-async function phone(browser, size, context) {
+// (a returning player unless fresh, so the first-launch practice range is skipped)
+async function phone(browser, size, context, { fresh = false } = {}) {
   const ctx = context ?? (await browser.newContext({ viewport: size, isMobile: size.width < 1000, hasTouch: true, deviceScaleFactor: 1 }));
   const page = await ctx.newPage();
+  if (!fresh) await page.addInitScript(() => localStorage.getItem('sr.profile') || localStorage.setItem('sr.profile', '{"version":1,"tips":true}'));
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && page.errors.push(m.text()));
@@ -359,9 +361,9 @@ async function fxShots(browser) {
 
 const TIP_COUNT = 6;
 
-// Waits for tip n, then checks its box is fully on screen and screenshots it
+// Waits for practice tip n, then checks its box is fully on screen and screenshots it
 async function tipUp(page, n, dir) {
-  await page.waitForFunction((n) => document.querySelector('#coach:not([hidden]) .coach-count')?.textContent?.startsWith(`TIP ${n} `), n, { timeout: 20000 });
+  await page.waitForFunction((n) => document.querySelector('#coach:not([hidden]) .coach-count')?.textContent?.startsWith(`PRACTICE ${n} `), n, { timeout: 20000 });
   await page.waitForTimeout(400); // entrance animation
   await page.screenshot({ path: join(dir, `tip-${n}.png`) });
   return page.evaluate(() => {
@@ -370,19 +372,24 @@ async function tipUp(page, n, dir) {
   });
 }
 
-async function firstBattle(browser, size, touch) {
+// A brand-new player: first launch goes straight to the practice range
+async function newPlayer(browser, size, touch) {
   const ctx = await browser.newContext({ viewport: size, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
-  const page = await phone(browser, size, ctx);
+  const page = await phone(browser, size, ctx, { fresh: true });
+  // Taps on a phone, clicks on a laptop: a mouse click switches the game to desktop controls
+  page.press = (sel) => (touch ? page.tap(sel) : page.click(sel));
+  await page.press('#start');
+  await page.waitForFunction(() => window.game?.state === 'playing' && window.game.practice);
+  return { ctx, page };
+}
+
+const wallet = (page) => page.evaluate(() => ({ coins: window.profile.coins, items: JSON.stringify(window.profile.inventory) }));
+
+async function practiceRun(browser, size, touch) {
+  const { ctx, page } = await newPlayer(browser, size, touch);
   const dir = join(OUT, 'tips', size.name);
   mkdirSync(dir, { recursive: true });
-  // Taps on a phone, clicks on a laptop: a mouse click switches the game to desktop controls
-  const press = (sel) => (touch ? page.tap(sel) : page.click(sel));
-  await press('#start');
-  await page.waitForSelector('#menu:not([hidden])');
-  await press('#deploy');
-  await page.waitForFunction(() => window.game?.state === 'playing');
-  // Nobody's really playing: keep the tank alive so the tips run their course
-  await page.evaluate(() => setInterval(() => window.game.me?.tank.alive && (window.game.me.tank.hp = window.game.me.tank.spec.hp), 100));
+  const before = await wallet(page);
   const { width: w, height: h } = size;
   const cdp = touch ? await ctx.newCDPSession(page) : null;
   const finger = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
@@ -396,6 +403,32 @@ async function firstBattle(browser, size, touch) {
     await page.waitForTimeout(hold);
     await finger('touchEnd', []);
   };
+  // Swing off to the left, keeping the targets in view
+  const drive = async () => {
+    if (touch) return drag(150, h - 110, 70, h - 110, 1500);
+    await page.keyboard.down('a');
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+    await page.keyboard.up('a');
+  };
+  // Aim at the nearest target still standing, like a player would
+  const shoot = async () => {
+    const t = await page.evaluate(() => {
+      const g = window.game, p = g.player;
+      const clear = (e) => g.world.lineOfSight(p.x, p.y, e.x, e.y) ? 0 : 1e4;
+      const e = g.enemies.filter((e) => e.alive).sort((a, b) => clear(a) + Math.hypot(a.x - p.x, a.y - p.y) - clear(b) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+      const a = Math.atan2(e.y - p.y, e.x - p.x);
+      // On screen: a little way out from the tank toward the target, clear of the HUD panels
+      const px = (p.x - g.cam.x) * g.zoom, py = (p.y - g.cam.y) * g.zoom;
+      return { dx: Math.cos(a), dy: Math.sin(a), sx: px + Math.cos(a) * 150, sy: py + Math.sin(a) * 150 };
+    });
+    if (touch) return drag(w - 220, h - 110, w - 220 + t.dx * 90, h - 110 + t.dy * 90, 1600);
+    await page.mouse.move(t.sx, t.sy);
+    await page.mouse.down();
+    await page.waitForTimeout(1600);
+    await page.mouse.up();
+  };
   const bad = [];
   const t0 = Date.now(), at = [];
   const fits = async (n) => {
@@ -404,55 +437,68 @@ async function firstBattle(browser, size, touch) {
     if (b) bad.push(`tip ${n}: ${b}`);
   };
   await fits(1);
-  if (touch) await drag(150, h - 110, 150, h - 190, 1500);
-  else {
-    await page.keyboard.down('w');
-    await page.waitForTimeout(1500);
-    await page.keyboard.up('w');
-  }
+  await drive();
   await fits(2);
-  if (touch) await drag(w - 220, h - 110, w - 120, h - 110, 500);
-  else {
-    await page.mouse.move(w / 2 + 120, h / 2 - 40);
-    await page.mouse.down();
-    await page.waitForTimeout(150);
-    await page.mouse.up();
-  }
+  await shoot();
   await fits(3);
+  await shoot();
   await fits(4);
-  await press('#ammo-he');
+  await page.press('#ammo-he');
   await fits(5);
-  await press('.item-btn');
+  await page.press('.item-btn');
   await fits(6);
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('sr.profile') || '{}').tips === true, null, { timeout: 15000 });
+  await page.press('.coach-next');
+  await page.waitForSelector('#menu:not([hidden])', { timeout: 5000 });
   const secs = (Date.now() - t0) / 1000;
-  log(!bad.length, `all ${TIP_COUNT} tips fit on ${size.name} (${size.width}x${size.height}${touch ? ', touch' : ', keyboard'})`, bad.join(' | '));
-  log(secs < 30, `tips move on when the player acts on ${size.name}`, `${secs.toFixed(1)} s for all ${TIP_COUNT}; tips up at ${at.join(', ')} s`);
-  log(!page.errors.length, `no page errors during tips on ${size.name}`, page.errors.slice(0, 3).join(' | '));
-
+  const after = await wallet(page);
+  const saw = await page.evaluate(() => JSON.parse(localStorage.getItem('sr.profile') || '{}').tips);
+  log(!bad.length, `practice tips fit on ${size.name} (${size.width}x${size.height}${touch ? ', touch' : ', keyboard'})`, bad.join(' | '));
+  log(secs < 30, `each tip ticks off when the player does it on ${size.name}`, `${secs.toFixed(1)} s for all ${TIP_COUNT}; tips up at ${at.join(', ')} s`);
+  log(saw === true && before.coins === after.coins && before.items === after.items, `practice ends in the menu, costs nothing and isn't shown again on ${size.name}`, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+  log(!page.errors.length, `no page errors in practice on ${size.name}`, page.errors.slice(0, 3).join(' | '));
   await ctx.close();
 }
 
 async function tips(browser) {
-  console.log('\nFirst-battle tips');
-  for (const size of [PHONES[0], PHONES[1], PHONES[3]]) await firstBattle(browser, size, true);
-  await firstBattle(browser, { name: 'laptop', width: 1366, height: 768 }, false);
+  console.log('\nPractice range (first launch)');
+  for (const size of [PHONES[0], PHONES[1], PHONES[3]]) await practiceRun(browser, size, true);
+  await practiceRun(browser, { name: 'laptop', width: 1366, height: 768 }, false);
 
-  // Skipping marks them seen; the How to play button turns them back on
-  const page = await phone(browser, PHONES[2]);
-  await toMenu(page);
-  await page.click('#deploy');
-  await page.waitForSelector('#coach:not([hidden]) .coach-skip', { timeout: 15000 });
-  await page.click('.coach-skip');
-  const skipped = await page.evaluate(() => ({ hidden: document.querySelector('#coach').hidden, seen: JSON.parse(localStorage.getItem('sr.profile') || '{}').tips }));
-  log(skipped.hidden && skipped.seen === true, 'Skip tips hides them and remembers', JSON.stringify(skipped));
-  await page.evaluate(() => {
-    window.game.toMenu();
-    document.querySelector('#replay-tips').click();
-  });
-  const back = await page.evaluate(() => JSON.parse(localStorage.getItem('sr.profile') || '{}').tips);
-  log(back === false, 'Show battle tips again turns them back on');
-  await page.context().close();
+  // Someone who'd rather read: Next all the way through
+  {
+    const { ctx, page } = await newPlayer(browser, PHONES[2], true);
+    for (let n = 1; n <= TIP_COUNT; n++) {
+      await tipUp(page, n, join(OUT, 'tips'));
+      await page.tap('.coach-next');
+    }
+    const menu = await page.waitForSelector('#menu:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
+    log(menu, 'Next walks through every tip to the menu');
+    await ctx.close();
+  }
+  // Skip goes straight to the menu; How to play opens the range again
+  {
+    const { ctx, page } = await newPlayer(browser, PHONES[2], true);
+    await page.waitForSelector('#coach:not([hidden]) .coach-skip', { timeout: 15000 });
+    await page.tap('.coach-skip');
+    const menu = await page.waitForSelector('#menu:not([hidden])', { timeout: 5000 }).then(() => true, () => false);
+    log(menu, 'Skip practice goes to the menu');
+    await page.tap('.tab[data-page=help]');
+    await page.tap('#replay-tips');
+    const back = await page.waitForFunction(() => window.game.practice && !document.querySelector('#coach').hidden, null, { timeout: 15000 }).then(() => true, () => false);
+    log(back, 'How to play opens the practice range again');
+    log(!page.errors.length, 'no page errors skipping or reopening practice', page.errors.slice(0, 3).join(' | '));
+    await ctx.close();
+  }
+  // Play tracking stays off in dev builds and the playtest
+  {
+    const page = await phone(browser, PHONES[1]);
+    const calls = [];
+    page.on('request', (r) => r.url().includes('mavuly.com') && calls.push(r.url()));
+    await page.reload();
+    await page.waitForTimeout(1500);
+    log(!calls.length, 'no play tracking from dev builds', calls.join(' '));
+    await page.context().close();
+  }
 }
 
 // ---- run ----

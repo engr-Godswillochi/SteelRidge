@@ -49,7 +49,7 @@ export interface Profile {
   customColor: Record<TankId, string>;
   stats: Stats;
   history: MatchRecord[];
-  tips: boolean; // first-battle tips seen (or skipped)
+  tips: boolean; // been to the practice range (shown on first launch)
 }
 
 const KEY = 'sr.profile';

@@ -33,7 +33,7 @@ After changing web code, `npm run android:sync` copies it into the Android proje
 - **soak**: fast-forwarded bot matches in every mode; fails on errors, tanks going NaN or leaving the map, runaway shells, matches that never end
 - **lan**: a host and two joined tabs over BroadcastChannel; fails if they disagree on players, teams, scores or tank positions
 - **fx**: screenshots of every battlefield effect, and a check that screen shake settles
-- **tips**: a new player's first battle with real touches and keys; every tip must fit on screen and move on when the player does what it says, and Skip / "Show battle tips again" must stick
+- **tips**: a new player's first launch (the practice range) with real touches and keys; every tip must fit on screen and tick off when the player does it, practice must cost nothing, Next / Skip / reopening from How to play must work, and dev builds must send no play tracking
 
 Dev shortcut: `http://localhost:5173/?play=medium` (or `light` / `heavy`) skips the menu. In dev builds the game object is on `window.game` for poking at state from the console.
 
@@ -147,7 +147,8 @@ The **Settings** tab (also **Controls** in the pause menu) tunes the thumb stick
 | `src/game.ts` | Game loop, waves, shells, camera, rendering |
 | `src/hud.ts` | DOM HUD and minimap |
 | `src/effects.ts` | Muzzle blasts, impacts, explosions, scorch, smoke and floating text; lite mode for slow phones |
-| `src/coach.ts` | First-battle tips: one hint at a time beside the control it's about; moves on when the player does it |
+| `src/coach.ts` | Practice range walkthrough (first launch, and How to play): one tip at a time beside the control it's about; ticks off when the player does it |
+| `src/mavuly.ts` | Mavuly Hackathon play tracking: session on launch, heartbeat every 45 s; production builds only |
 | `src/garageFx.ts` | Garage animations (anime.js): upgrades, maxed upgrades, new tanks, coin counter |
 | `src/sfx.ts` | Synthesised sound effects, engine sound, UI sounds, audio settings |
 | `src/music.ts` | Procedural soundtrack: step sequencer with menu and battle themes, victory/defeat stingers |

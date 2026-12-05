@@ -185,11 +185,16 @@ export class Hud {
       // Co-op: how much of the squad is still standing
       const up = g.pilots.filter((p) => p.tank.alive).length;
       const squad = g.mode === 'coop' ? ` · squad ${up}/${g.pilots.length}` : '';
-      this.set(this.waveText, g.wave === 0 ? 'GET READY' : `WAVE ${g.wave}`);
-      this.set(
-        this.waveSub,
-        `${g.world.biome.name} · ${g.intermission > 0 ? `next wave in ${Math.ceil(g.intermission)}s` : `${left} enemies left`}${squad} · ${mmss(g.elapsed)}`,
-      );
+      if (g.practice) {
+        this.set(this.waveText, 'PRACTICE RANGE');
+        this.set(this.waveSub, `${left} target${left === 1 ? '' : 's'} · nothing shoots back`);
+      } else {
+        this.set(this.waveText, g.wave === 0 ? 'GET READY' : `WAVE ${g.wave}`);
+        this.set(
+          this.waveSub,
+          `${g.world.biome.name} · ${g.intermission > 0 ? `next wave in ${Math.ceil(g.intermission)}s` : `${left} enemies left`}${squad} · ${mmss(g.elapsed)}`,
+        );
+      }
     }
     this.set(this.score, g.score.toLocaleString('en-US'));
     this.set(this.runCoins, g.coins.toLocaleString('en-US'));
