@@ -27,12 +27,13 @@ After changing web code, `npm run android:sync` copies it into the Android proje
 
 ### Playtest
 
-`npm run playtest` drives the real game in headless Chromium (the one installed on this machine; `CHROME=/path` picks another) and writes `playtest-results/report.txt` plus screenshots. Run one part with `npm run playtest -- ui` (or `soak`, `lan`, `fx`):
+`npm run playtest` drives the real game in headless Chromium (the one installed on this machine; `CHROME=/path` picks another) and writes `playtest-results/report.txt` plus screenshots. Run one part with `npm run playtest -- ui` (or `soak`, `lan`, `fx`, `tips`):
 
 - **ui**: every menu page and the battle HUD at four phone/tablet sizes; fails on page errors or anything spilling off the screen
 - **soak**: fast-forwarded bot matches in every mode; fails on errors, tanks going NaN or leaving the map, runaway shells, matches that never end
 - **lan**: a host and two joined tabs over BroadcastChannel; fails if they disagree on players, teams, scores or tank positions
 - **fx**: screenshots of every battlefield effect, and a check that screen shake settles
+- **tips**: a new player's first battle with real touches and keys; every tip must fit on screen and move on when the player does what it says, and Skip / "Show battle tips again" must stick
 
 Dev shortcut: `http://localhost:5173/?play=medium` (or `light` / `heavy`) skips the menu. In dev builds the game object is on `window.game` for poking at state from the console.
 
@@ -146,6 +147,7 @@ The **Settings** tab (also **Controls** in the pause menu) tunes the thumb stick
 | `src/game.ts` | Game loop, waves, shells, camera, rendering |
 | `src/hud.ts` | DOM HUD and minimap |
 | `src/effects.ts` | Muzzle blasts, impacts, explosions, scorch, smoke and floating text; lite mode for slow phones |
+| `src/coach.ts` | First-battle tips: one hint at a time beside the control it's about; moves on when the player does it |
 | `src/garageFx.ts` | Garage animations (anime.js): upgrades, maxed upgrades, new tanks, coin counter |
 | `src/sfx.ts` | Synthesised sound effects, engine sound, UI sounds, audio settings |
 | `src/music.ts` | Procedural soundtrack: step sequencer with menu and battle themes, victory/defeat stingers |

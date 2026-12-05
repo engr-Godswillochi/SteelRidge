@@ -20,6 +20,7 @@ import { Sfx } from './sfx';
 import { TouchControls } from './touch';
 import { SettingsPanel } from './settingsPanel';
 import { LanMenu } from './lanMenu';
+import { Coach } from './coach';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -35,6 +36,10 @@ const hud = new Hud(
 );
 const game = new Game(canvas, input, hud, sfx);
 const touch = new TouchControls($('touch'));
+const coach = new Coach($('coach'), () => {
+  profile.tips = true;
+  save(profile);
+});
 game.touch = touch;
 document.body.classList.toggle('touch', input.touch);
 const startLabel = () => ($('start').textContent = input.touch ? 'TAP TO START' : 'CLICK TO START');
@@ -71,6 +76,8 @@ function intoBattle(): void {
   sfx.playMusic('battle');
   show(null);
   $('restart').hidden = game.net !== 'off';
+  // Called once the battle has started, so the tips know the mode
+  if (!profile.tips) coach.begin(game.mode, input.touch);
 }
 
 function deploy(): void {
@@ -79,13 +86,12 @@ function deploy(): void {
     lan.open();
     return;
   }
-  intoBattle();
   game.start(specFor(profile, profile.selected), profile.inventory, liveryFor(profile, profile.selected), {
     mode: menu.mode,
     teamSize: menu.teamSize,
     name: profile.username,
   });
-  $('restart').hidden = false;
+  intoBattle();
 }
 
 // Playing with other phones: who you are, and what happens when a match starts
@@ -270,6 +276,12 @@ $('restart').addEventListener('click', () => {
   deploy();
 });
 $('quit').addEventListener('click', toMenu);
+// How to play: the first-battle tips can be shown again
+$('replay-tips').addEventListener('click', () => {
+  profile.tips = false;
+  save(profile);
+  $('replay-tips').textContent = 'TIPS ON FOR YOUR NEXT BATTLE';
+});
 // Tuning the sticks mid-battle: the pause menu swaps to the controls panel
 const pausePanel = new SettingsPanel($('controls-panel'), () => touch.reset());
 $('controls-btn').addEventListener('click', () => {
@@ -365,6 +377,7 @@ function frame(now: number): void {
   // One bad frame is logged and skipped rather than freezing the game for good
   try {
     game.update(dt);
+    coach.update(game, input.touch, dt);
     if (game.state === 'menu') menu.tick(dt);
     game.render();
   } catch (e) {

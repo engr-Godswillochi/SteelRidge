@@ -1,7 +1,7 @@
 // Automated playtest: drives the real game in headless Chromium and reports what broke.
 //
 //   npm run playtest              everything
-//   npm run playtest -- ui        just the screen-size checks (also: soak, lan, fx)
+//   npm run playtest -- ui        just the screen-size checks (also: soak, lan, fx, tips)
 //
 // ui    every menu page and the battle HUD at real phone sizes: screenshots, page errors,
 //       anything spilling off the screen
@@ -10,6 +10,8 @@
 // lan   a host and two joined tabs over BroadcastChannel (the browser stand-in for Wi-Fi):
 //       everyone must agree on who's in the match, the scores and where the tanks are
 // fx    screenshots of every battlefield effect, for a look by eye
+// tips  a new player's first battle: each tip shows, fits on screen and moves on when the
+//       player does what it says, using real touches and keys
 //
 // Results land in playtest-results/ (report.txt and screenshots). Exit code 1 if anything failed.
 // Uses the Chromium already on this machine; set CHROME=/path/to/chrome to pick another.
@@ -353,6 +355,106 @@ async function fxShots(browser) {
   await page.context().close();
 }
 
+// ---- tips ----
+
+const TIP_COUNT = 6;
+
+// Waits for tip n, then checks its box is fully on screen and screenshots it
+async function tipUp(page, n, dir) {
+  await page.waitForFunction((n) => document.querySelector('#coach:not([hidden]) .coach-count')?.textContent?.startsWith(`TIP ${n} `), n, { timeout: 20000 });
+  await page.waitForTimeout(400); // entrance animation
+  await page.screenshot({ path: join(dir, `tip-${n}.png`) });
+  return page.evaluate(() => {
+    const r = document.querySelector('.coach-box').getBoundingClientRect();
+    return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? '' : `box at ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`;
+  });
+}
+
+async function firstBattle(browser, size, touch) {
+  const ctx = await browser.newContext({ viewport: size, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
+  const page = await phone(browser, size, ctx);
+  const dir = join(OUT, 'tips', size.name);
+  mkdirSync(dir, { recursive: true });
+  // Taps on a phone, clicks on a laptop: a mouse click switches the game to desktop controls
+  const press = (sel) => (touch ? page.tap(sel) : page.click(sel));
+  await press('#start');
+  await page.waitForSelector('#menu:not([hidden])');
+  await press('#deploy');
+  await page.waitForFunction(() => window.game?.state === 'playing');
+  // Nobody's really playing: keep the tank alive so the tips run their course
+  await page.evaluate(() => setInterval(() => window.game.me?.tank.alive && (window.game.me.tank.hp = window.game.me.tank.spec.hp), 100));
+  const { width: w, height: h } = size;
+  const cdp = touch ? await ctx.newCDPSession(page) : null;
+  const finger = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  // A thumb drag on one side of the screen, held for a while
+  const drag = async (x0, y0, x1, y1, hold) => {
+    await finger('touchStart', [[x0, y0]]);
+    for (let i = 1; i <= 6; i++) {
+      await finger('touchMove', [[x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6]]);
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(hold);
+    await finger('touchEnd', []);
+  };
+  const bad = [];
+  const t0 = Date.now(), at = [];
+  const fits = async (n) => {
+    const b = await tipUp(page, n, dir);
+    at.push(((Date.now() - t0) / 1000).toFixed(1));
+    if (b) bad.push(`tip ${n}: ${b}`);
+  };
+  await fits(1);
+  if (touch) await drag(150, h - 110, 150, h - 190, 1500);
+  else {
+    await page.keyboard.down('w');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('w');
+  }
+  await fits(2);
+  if (touch) await drag(w - 220, h - 110, w - 120, h - 110, 500);
+  else {
+    await page.mouse.move(w / 2 + 120, h / 2 - 40);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+  }
+  await fits(3);
+  await fits(4);
+  await press('#ammo-he');
+  await fits(5);
+  await press('.item-btn');
+  await fits(6);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('sr.profile') || '{}').tips === true, null, { timeout: 15000 });
+  const secs = (Date.now() - t0) / 1000;
+  log(!bad.length, `all ${TIP_COUNT} tips fit on ${size.name} (${size.width}x${size.height}${touch ? ', touch' : ', keyboard'})`, bad.join(' | '));
+  log(secs < 30, `tips move on when the player acts on ${size.name}`, `${secs.toFixed(1)} s for all ${TIP_COUNT}; tips up at ${at.join(', ')} s`);
+  log(!page.errors.length, `no page errors during tips on ${size.name}`, page.errors.slice(0, 3).join(' | '));
+
+  await ctx.close();
+}
+
+async function tips(browser) {
+  console.log('\nFirst-battle tips');
+  for (const size of [PHONES[0], PHONES[1], PHONES[3]]) await firstBattle(browser, size, true);
+  await firstBattle(browser, { name: 'laptop', width: 1366, height: 768 }, false);
+
+  // Skipping marks them seen; the How to play button turns them back on
+  const page = await phone(browser, PHONES[2]);
+  await toMenu(page);
+  await page.click('#deploy');
+  await page.waitForSelector('#coach:not([hidden]) .coach-skip', { timeout: 15000 });
+  await page.click('.coach-skip');
+  const skipped = await page.evaluate(() => ({ hidden: document.querySelector('#coach').hidden, seen: JSON.parse(localStorage.getItem('sr.profile') || '{}').tips }));
+  log(skipped.hidden && skipped.seen === true, 'Skip tips hides them and remembers', JSON.stringify(skipped));
+  await page.evaluate(() => {
+    window.game.toMenu();
+    document.querySelector('#replay-tips').click();
+  });
+  const back = await page.evaluate(() => JSON.parse(localStorage.getItem('sr.profile') || '{}').tips);
+  log(back === false, 'Show battle tips again turns them back on');
+  await page.context().close();
+}
+
 // ---- run ----
 
 rmSync(OUT, { recursive: true, force: true });
@@ -360,7 +462,7 @@ mkdirSync(OUT, { recursive: true });
 const server = await createServer({ server: { port: PORT, strictPort: true }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ executablePath: chrome(), args: ['--autoplay-policy=no-user-gesture-required'] });
-const suites = { ui: uiChecks, soak, lan: lanSync, fx: fxShots };
+const suites = { ui: uiChecks, soak, lan: lanSync, fx: fxShots, tips };
 try {
   for (const [name, run] of Object.entries(suites)) {
     if (only && only !== name) continue;

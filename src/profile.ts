@@ -49,6 +49,7 @@ export interface Profile {
   customColor: Record<TankId, string>;
   stats: Stats;
   history: MatchRecord[];
+  tips: boolean; // first-battle tips seen (or skipped)
 }
 
 const KEY = 'sr.profile';
@@ -87,6 +88,7 @@ function fresh(): Profile {
       shots: 0, hits: 0, coinsEarned: 0, timePlayed: 0,
     },
     history: [],
+    tips: false,
   };
 }
 
@@ -145,6 +147,7 @@ export function load(): Profile {
         }
       }
       if (Array.isArray(saved.history)) p.history = saved.history.slice(0, HISTORY_MAX);
+      if (saved.tips === true) p.tips = true;
     } catch {
       /* corrupt save: start fresh */
     }

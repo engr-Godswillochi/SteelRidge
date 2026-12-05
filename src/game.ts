@@ -92,6 +92,7 @@ export class Game {
   // Everyone a person or bot drives; `me` is the one on this screen
   pilots: Pilot[] = [];
   me: Pilot | null = null;
+  local: Command = IDLE; // this screen's controls on the last tick, for the first-battle tips
   enemies: Tank[] = []; // Survival AI
   wrecks: Tank[] = []; // pilots' destroyed tanks, left behind after a respawn
   match = { limit: 0, timeLeft: 0, score: { alpha: 0, bravo: 0 } as Record<string, number>, size: 0 };
@@ -438,7 +439,7 @@ export class Game {
     this.elapsed += dt;
     this.watchFrameRate(dt);
 
-    const mine = this.readLocal(me, dt);
+    const mine = (this.local = this.readLocal(me, dt));
     for (const pl of this.pilots) {
       const t = pl.tank;
       if (t.alive) {
@@ -904,7 +905,7 @@ export class Game {
     this.elapsed += dt;
     this.watchFrameRate(dt);
 
-    const cmd = this.readLocal(me, dt);
+    const cmd = (this.local = this.readLocal(me, dt));
     if (p.alive) {
       p.drive(dt, cmd.throttle, cmd.turn, this.world);
       if (cmd.aim !== null) p.aim(cmd.aim, dt);
